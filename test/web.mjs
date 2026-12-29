@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { chromium, firefox } from 'playwright-core'
-import { openHost } from './host.mjs'
+import { openHost, withPhone } from './host.mjs'
 import { checkCustomize } from './customize.mjs'
 import { checkPlugin } from './plugin.mjs'
 
@@ -51,7 +51,9 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await once(model, 'listening')
   await seed(home, { Alpha: alpha, Beta: beta })
   git('init', '-q', '-b', 'main')
-  host = await openHost(home, { plugins: { 'session-info-fixture': resolve('test/extension') },
+  const plugins = { 'session-info-fixture': resolve('test/extension') }
+  if (process.env.DSH_SEARCH_DIR) plugins['dsh-search-everywhere'] = resolve(process.env.DSH_SEARCH_DIR)
+  host = await openHost(home, { plugins,
     env: { DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + model.address().port } })
   const engine = process.env.FIREFOX_BIN ? firefox : chromium
   browser = await engine.launch({ executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN })
@@ -94,6 +96,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     await button('More session actions').click()
     const project = page.getByRole('menuitem', { name: /Project sessions/ })
     await project.waitFor()
+    assert.equal(await page.getByRole('menuitem', { name: /Copy session ID|Fork session|Reveal current session/ }).count(), 0)
     assert.deepEqual(await positions(), before, '打开更多菜单时停靠区应保持原位')
     await project.click()
     const search = page.getByRole('searchbox', { name: 'Search project sessions' })
@@ -285,7 +288,17 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await button('Stop generating').click()
   await button('Stop generating').waitFor({ state: 'hidden' })
   assert.equal(await branch.count(), 0)
-  await returnToFirst()
+  // 测试用户遇到的 B → A → B，并连续走到 A 之前的会话。重新走访不应改变历史方向。
+  async function travel(name, target) {
+    await button('More session actions').click()
+    await page.getByRole('menuitem', { name }).click()
+    await active.and(page.locator('[data-conversation-session="' + target + '"]')).waitFor()
+  }
+  await travel(/Back to .*Testing Alpha/, first)
+  await travel(/Forward to .*Testing Beta/, second)
+  await travel(/Back to .*Testing Alpha/, first)
+  await travel(/Back to .*Parallel Alpha/, parallel)
+  await travel(/Forward to .*Testing Alpha/, first)
   await branch.getByText('second', { exact: true }).waitFor()
   assert.equal(await directory.innerText(), 'Alpha')
 
@@ -302,6 +315,57 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   assert.equal(await active.getAttribute('data-conversation-session'), first)
   await editor.press('Control+a')
   await editor.press('Backspace')
+
+  if (engine === chromium) await withPhone(page, async phone => {
+    const current = phone.locator('[data-conversation-session="' + first + '"]:visible')
+    const more = current.locator('[data-info=more]')
+    const menu = name => phone.getByRole('menuitem', { name })
+    await more.tap()
+    const locate = menu('Reveal current session in sidebar')
+    await menu('Copy session ID').waitFor()
+    if (!process.env.DSH_SEARCH_DIR) assert.equal(await locate.count(), 0)
+    await menu('Copy session ID').tap()
+    await phone.waitForFunction(async id => await navigator.clipboard.readText() === id, first)
+    if (process.env.DSH_SEARCH_DIR) {
+      const drawer = phone.locator('[data-shortcut-modal="sidebar"][aria-modal=true]')
+      const selected = drawer.locator('[data-row-key="session:' + first + '"][aria-selected=true]')
+      const draft = current.locator('[data-composer-input][contenteditable=true]')
+      await draft.fill('Keep my draft')
+      // 首次定位之前完全不打开抽屉。随后再验证被手动收起的项目。
+      const revealHere = async () => {
+        await more.tap()
+        await locate.tap()
+        await selected.waitFor()
+        await phone.waitForFunction(row => {
+          const area = row.closest('[data-sidebar-list-area]')?.getBoundingClientRect()
+          const rect = row.getBoundingClientRect()
+          return area && rect.height > 0 && rect.top >= area.top - 1 && rect.bottom <= area.bottom + 1
+            && rect.left >= 0 && rect.right <= innerWidth && area.left >= 0
+        }, await selected.elementHandle())
+      }
+      await revealHere()
+      const parent = drawer.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Alpha' })
+      await parent.tap()
+      await selected.waitFor({ state: 'hidden' })
+      await phone.keyboard.press('Escape')
+      await drawer.waitFor({ state: 'hidden' })
+      await revealHere()
+      if (process.env.SCREENSHOTS) await phone.screenshot({ path: resolve('.runtime/mobile-drawer.png'), animations: 'disabled' })
+      await phone.keyboard.press('Escape')
+      await drawer.waitFor({ state: 'hidden' })
+      assert.equal(await draft.innerText(), 'Keep my draft')
+    }
+    await more.tap()
+    if (process.env.SCREENSHOTS) await phone.screenshot({ path: resolve('.runtime/mobile-actions.png'), animations: 'disabled' })
+    await menu('Fork session').tap()
+    await more.tap()
+    await menu(/Project sessions/).tap()
+    const fork = phone.locator('[data-session-row]:not([data-session-row="' + first + '"])')
+      .filter({ hasText: 'Testing Alpha' })
+    await fork.waitFor()
+    assert.ok(await current.isVisible(), '原生侧栏分支应保留当前对话')
+    assert.equal(await phone.locator('[data-session-row]').count(), 3)
+  })
 
   async function settings() {
     await button('Plugins').click()
@@ -329,7 +393,8 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await settings()
   await toggle('New session button', false)
   await toggle('Project sessions', false)
-  await toggle('Previous session', false)
+  await toggle('Back', false)
+  await toggle('Forward', false)
   await returnToFirst()
   await editor.fill('Keep this draft')
   assert.equal(await bar.count(), 0)

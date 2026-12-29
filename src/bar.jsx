@@ -11,17 +11,18 @@ import { watchRunning } from './running.js'
 import { SessionMenu } from './session-menu.jsx'
 import { Settings } from './settings.jsx'
 import { useGitBranch } from './use-git-branch.js'
+import { runSessionAction } from './session-actions.js'
 
 export const barLabels = {
   zh: {
     more: '更多会话操作', customize: '自定义信息栏', close: '关闭', actionFailed: '操作未完成',
     otherRunning: '同目录 {count}', partialRunning: '已确认 {count} 个同目录会话正在运行',
-    runningHint: '同目录还有 {count} 个会话正在运行', backTo: '返回「{name}」', openProject: '查看「{name}」的会话',
+    runningHint: '同目录还有 {count} 个会话正在运行', backTo: '后退到「{name}」', forwardTo: '前进到「{name}」', openProject: '查看「{name}」的会话',
   },
   en: {
     more: 'More session actions', customize: 'Customize session bar', close: 'Close', actionFailed: 'Action failed',
     otherRunning: 'Running here: {count}', partialRunning: '{count} confirmed running in this directory',
-    runningHint: 'Other sessions running in this directory: {count}', backTo: 'Return to {name}', openProject: 'Sessions in {name}',
+    runningHint: 'Other sessions running in this directory: {count}', backTo: 'Back to {name}', forwardTo: 'Forward to {name}', openProject: 'Sessions in {name}',
   },
 }
 
@@ -45,9 +46,9 @@ function Control({ item, firstRight }) {
   const props = { 'data-info': id, 'data-right-start': firstRight || undefined, 'data-icon-only': iconOnly || undefined }
   const hint = disabledReason || tooltip || text
   return <Tooltip label={hint} portal side="top" onlyWhenClipped={!iconOnly && !tooltip && !run} openOnClick={!run}>
-    {run
+    {run || disabledReason
       ? <Button {...props} size="sm" aria-label={accessible || tooltip || label}
-          disabled={!!disabledReason} onClick={event => run(event.currentTarget)}>{content}</Button>
+          disabled={!!disabledReason} onClick={event => run?.(event.currentTarget)}>{content}</Button>
       : <span {...props} tabIndex={iconOnly ? 0 : undefined} aria-label={iconOnly ? hint : undefined}>{content}</span>}
   </Tooltip>
 }
@@ -71,13 +72,13 @@ const idle = () => () => {}
 function menuEntry(item) {
   const { id, text, label, icon, run, tooltip, disabledReason } = item
   const detail = disabledReason || tooltip || text
-  const title = detail && detail !== label ? label + ' · ' + detail : label
+  const title = item.menuLabel || (detail && detail !== label ? label + ' · ' + detail : label)
   return { id, label: <span className="session-info-action" title={title}>{title}</span>, icon, disabled: !run || !!disabledReason }
 }
 
 function useVisibleItems(items, preferences, mobile) {
   return useMemo(() => {
-    const layout = resolveLayout(mobile ? preferences.mobile : preferences.desktop, preferences, items)
+    const layout = resolveLayout(mobile ? preferences.mobile : preferences.desktop, preferences, items, mobile)
     const definitions = new Map(items.map(item => [item.id, item]))
     return layout.flatMap(row => {
       const item = definitions.get(row.id)
@@ -88,7 +89,7 @@ function useVisibleItems(items, preferences, mobile) {
 
 /** 每个 Bar 绑定一个会话、工作区和执行目录。绑定变化时由上层卸载，菜单和异步结果不跨会话。 */
 export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, cwd, execHostId,
-  running, items, mobile, preferences, form, navigation }) {
+  running, items, mobile, preferences, form, navigation, useSessionAccess }) {
   const [ref, width, embedded] = useBarSize()
   const more = useRef(null)
   const [popup, setPopup] = useState(null)
@@ -97,14 +98,14 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
   const workspaceId = workspace?.workspaceId
   const visible = useVisibleItems(items, preferences, mobile)
   const shown = id => visible.some(row => row.id === id)
-  const target = useMemo(() => Object.freeze({ sessionId, sourceId: source.id, workspaceId, cwd, execHostId }),
-    [sessionId, source.id, workspaceId, cwd, execHostId])
+  const canFork = useSessionAccess(sessionId, shown('forkSession') ? 'session/fork' : undefined)
+  const target = useMemo(() => Object.freeze({ sessionId, sourceId: source.id, workspaceId, cwd, execHostId, embedded }),
+    [sessionId, source.id, workspaceId, cwd, execHostId, embedded])
   const plugins = useMemo(() => observeItems(visible.map(row => row.item).filter(item => item.signal), target),
     [visible, target])
   const external = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot)
-  const canReturn = !embedded && shown('previous')
-  useSyncExternalStore(canReturn || shown('project') ? navigation.subscribe : idle, navigation.getSnapshot)
-  const previous = canReturn && navigation.previous(sessionId)
+  const canNavigate = !embedded && (shown('previous') || shown('forward'))
+  useSyncExternalStore(canNavigate || shown('project') ? navigation.subscribe : idle, navigation.getSnapshot)
   const branch = useGitBranch(shown('branch') && !execHostId && cwd && source.scopeId, cwd, running)
   const watch = shown('running')
   useEffect(() => {
@@ -118,6 +119,15 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
   }
   const close = () => setPopup(null)
   const showList = kind => anchor => setPopup({ kind, anchor })
+  function historyAction(direction, key) {
+    if (embedded || !shown(key)) return
+    const destination = navigation.destination(sessionId, direction)
+    if (!destination) return { disabledReason: t(key), run: null }
+    const name = [destination.workspaceTitle, destination.displayTitle || destination.id, destination.sourceName]
+      .filter(Boolean).join(' · ')
+    const tooltip = t(direction === 'back' ? 'backTo' : 'forwardTo', { name })
+    return { tooltip, menuLabel: tooltip, run: () => navigation.move(sessionId, direction, destination.id) }
+  }
   const count = others?.ids.length
   const values = {
     // 项目可能改过名或包含多个工作树。标签标识项目，复制与提示仍以本次执行目录为准。
@@ -130,11 +140,11 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
     },
     agent: { text: source.name, icon: <AgentIcon size={16} {...source.iconProps} /> },
     branch: branch && { text: branch },
-    previous: previous && {
-      tooltip: t('backTo', { name: [previous.workspaceTitle, previous.displayTitle || previous.id, previous.sourceName].filter(Boolean).join(' · ') }),
-      run: () => navigation.open(previous.id),
-    },
+    previous: historyAction('back', 'previous'),
+    forward: historyAction('forward', 'forward'),
     project: workspace && { tooltip: t('openProject', { name: workspace.title }), run: showList('project') },
+    forkSession: canFork && { run: () => runSessionAction(ctx, sessionId, 'session.fork/fork') },
+    copySessionId: { run: () => runSessionAction(ctx, sessionId, 'session.id/copy') },
     running: others && {
       text: t('otherRunning', { count }), active: count > 0, run: showList('running'),
       tooltip: t(others.partial ? 'partialRunning' : 'runningHint', { count }),

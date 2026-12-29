@@ -36,7 +36,7 @@ export async function checkPlugin(page, sessionId, cwd) {
   await page.getByRole('menuitem', { name: 'Fixture action', exact: true }).click()
   const calls = await page.evaluate(() => window.sessionBarFixture.calls)
   assert.equal(calls.length, 1)
-  assert.deepEqual(calls[0], { sessionId, sourceId: 'dsh', cwd, workspaceId: calls[0].workspaceId, execHostId: undefined })
+  assert.deepEqual(calls[0], { sessionId, sourceId: 'dsh', cwd, workspaceId: calls[0].workspaceId, execHostId: undefined, embedded: false })
   assert.ok(calls[0].workspaceId)
   await page.setViewportSize({ width: 1360, height: 800 })
   await action.waitFor()

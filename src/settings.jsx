@@ -9,7 +9,8 @@ export { default as settingsCss } from './layout-settings.css'
 export const labels = {
   zh: {
     directory: '项目名称', newSession: '新会话按钮', agent: 'Agent 来源', branch: 'Git 分支',
-    previous: '上一个会话', project: '项目会话', running: '同目录运行',
+    previous: '后退', forward: '前进', project: '项目会话', running: '同目录运行',
+    forkSession: '创建会话分支', copySessionId: '复制会话 ID',
     create: '在「{workspace}」用 {agent} 新建会话',
     copy: '复制工作目录', copied: '已复制工作目录', copyFailed: '无法复制工作目录',
     device: '布局', desktop: '桌面端', mobile: '移动端', resetLayout: '恢复默认',
@@ -21,7 +22,8 @@ export const labels = {
   },
   en: {
     directory: 'Project name', newSession: 'New session button', agent: 'Agent source', branch: 'Git branch',
-    previous: 'Previous session', project: 'Project sessions', running: 'Running in this directory',
+    previous: 'Back', forward: 'Forward', project: 'Project sessions', running: 'Running in this directory',
+    forkSession: 'Fork session', copySessionId: 'Copy session ID',
     create: 'New session in {workspace} with {agent}',
     copy: 'Copy working directory', copied: 'Working directory copied', copyFailed: 'Could not copy working directory',
     device: 'Layout', desktop: 'Desktop', mobile: 'Mobile', resetLayout: 'Reset to default',
@@ -110,7 +112,7 @@ export function Settings({ t, form, items, mobile }) {
   const snapshot = useSyncExternalStore(subscribe, () => form.getSnapshot())
   const disabled = snapshot.status !== 'ready' || !snapshot.writable || status === 'saving'
   const byId = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
-  const layout = useMemo(() => resolveLayout(snapshot.value?.[device], snapshot.value, items), [snapshot.value, device, items])
+  const layout = useMemo(() => resolveLayout(snapshot.value?.[device], snapshot.value, items, device === 'mobile'), [snapshot.value, device, items])
 
   useLayoutEffect(() => {
     if (status === 'saving' || !focus.current) return
@@ -137,7 +139,7 @@ export function Settings({ t, form, items, mobile }) {
         options={['desktop', 'mobile'].map(value => ({ value, label: t(value) }))}
         onChange={value => { setStatus(); setDevice(value) }} />
       <Button size="sm" variant="outline" disabled={disabled}
-        onClick={() => save(resolveLayout(undefined, undefined, items))}>{t('resetLayout')}</Button>
+        onClick={() => save(resolveLayout(undefined, undefined, items, device === 'mobile'))}>{t('resetLayout')}</Button>
     </div>
     {status === 'failed' && <p role="alert">{t('saveFailed')}</p>}
     <div role="tabpanel" id={tabs + '-' + device + '-panel'} aria-labelledby={tabs + '-' + device} ref={panel}>

@@ -3,7 +3,7 @@ export const fields = ['directory', 'newSession', 'agent', 'branch']
 export const areas = ['left', 'right', 'more', 'hidden']
 
 /** 保存的顺序包含已停用的插件。展示时再与可用项取交集，编辑其他项不会抹掉它的位置。 */
-export function resolveLayout(saved, legacy, items) {
+export function resolveLayout(saved, legacy, items, mobile = false) {
   let rows
   if (saved) {
     try { rows = JSON.parse(saved) } catch { /* 无法读取时按未定制处理。 */ }
@@ -19,14 +19,24 @@ export function resolveLayout(saved, legacy, items) {
       result.set(id, item)
     }
   }
-  for (const { id, defaultArea, defaultIconOnly, conditional } of items) {
+  const inheritForward = result.has('previous') && !result.has('forward')
+  for (const { id, defaultArea, mobileArea, defaultIconOnly, conditional } of items) {
     if (result.has(id)) continue
     const hide = !customized && fields.includes(id) && legacy?.[id] === false
+    const area = mobile && mobileArea ? mobileArea : defaultArea
     result.set(id, {
-      id, area: hide ? 'hidden' : defaultArea ?? 'hidden', iconOnly: !!defaultIconOnly, auto: !!conditional,
+      id, area: hide ? 'hidden' : area ?? 'hidden',
+      iconOnly: !!defaultIconOnly, auto: !!conditional,
     })
   }
-  return [...result.values()]
+  const layout = [...result.values()]
+  // 旧版 previous 就地升级为后退，未保存过前进时仅继承一次相邻位置及偏好。
+  if (inheritForward && result.has('forward')) {
+    const previous = result.get('previous')
+    layout.splice(layout.indexOf(result.get('forward')), 1)
+    layout.splice(layout.indexOf(previous) + 1, 0, { ...previous, id: 'forward' })
+  }
+  return layout
 }
 
 /** before 指定同一区域的下一项；省略即移至区尾。开关只改可见性，保留原来的相对顺序。 */

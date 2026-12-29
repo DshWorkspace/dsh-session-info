@@ -1,18 +1,10 @@
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
+import { withPhone } from './host.mjs'
 
 /** 独立移动端页面从同一 Profile 读取手机布局，桌面缩窄和真正的手机应使用不同偏好。 */
 async function checkPhone(page) {
-  const phone = await page.context().browser().newPage({
-    locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 760 },
-    userAgent: 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
-    storageState: await page.context().storageState(),
-  })
-  try {
-    phone.setDefaultTimeout(10000)
-    const origin = new URL(page.url()).origin
-    await phone.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
-    await phone.goto(page.url())
+  await withPhone(page, async phone => {
     const bar = phone.locator('[data-session-info]:visible')
     await bar.locator('[data-info=project]').waitFor()
     assert.equal(await bar.locator('[data-info=directory]').innerText(), 'Alpha')
@@ -20,9 +12,7 @@ async function checkPhone(page) {
     await phone.getByRole('searchbox', { name: 'Search project sessions' }).waitFor()
     if (process.env.SCREENSHOTS) await phone.screenshot({ path: resolve('.runtime/phone.png') })
     assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  } finally {
-    await phone.close()
-  }
+  })
 }
 
 /** 真实表单、指针及键盘操作。切换预览设备时，桌面上的信息栏继续使用桌面布局。 */
@@ -43,6 +33,8 @@ export async function checkCustomize(page) {
   await zone('left').locator(item('previous') + ' + ' + item('agent')).waitFor()
   await handle('previous').press('ArrowUp')
   await zone('left').locator(item('previous') + ' + ' + item('newSession')).waitFor()
+  assert.ok(await bar.locator('[data-info=previous]').isDisabled(), '固定的后退按钮在首个会话中保留位置')
+  await zone('more').locator(item('forward')).waitFor()
   await options('directory').click()
   await menu('Icon only').click()
   const icon = bar.locator('[data-info=directory][data-icon-only]')

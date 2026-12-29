@@ -17,9 +17,28 @@ export function sessionAccess(ctx, id) {
 export function createNavigation(ctx) {
   const { sessions, workspaces, layout } = ctx
   const listeners = new Set()
+  // 菜单按最近访问去重，历史必须保留 A → B → A 中两次不同的 A。
   let recent = []
+  const history = { back: [], forward: [] }
+  let currentId
+  let moving
   const archived = () => new Set(workspaces.list.getSnapshot().archivedSessionIds)
   const readable = (row, excluded) => isListed(row, excluded) && sessionAccess(ctx, row.id).getSnapshot()
+
+  function visit(id) {
+    if (moving?.id === id) {
+      const from = history[moving.direction]
+      const to = moving.direction === 'back' ? history.forward : history.back
+      // 跳过期间被删除或失去权限的记录，以及因删除中间项而相邻的相同会话。
+      from.splice(from.lastIndexOf(id))
+      if (currentId) to.push(currentId)
+    } else {
+      if (currentId) history.back.push(currentId)
+      history.forward.length = 0
+    }
+    currentId = id
+    moving = undefined
+  }
 
   function observe() {
     let disposed = false
@@ -43,6 +62,8 @@ export function createNavigation(ctx) {
         ? list.ids.find(id => list.byId[id]?.retainedBy.mainView > 0) : undefined
       const viewed = current && isListed(list.byId[current], excluded) ? sessions.binding(current)?.session : undefined
       const opened = viewed?.getSnapshot().openState === 'open'
+      // 重试时绑定可能先报告上一次的错误。只要仍选中目标，就等打开成功再提交方向。
+      if (moving && current && current !== moving.id) moving = undefined
       // 导航先发布选中项，正文的打开结果随后才到。已完成的会话不必跟踪每次流式更新。
       const loading = opened ? undefined : viewed
       if (waiting !== loading) {
@@ -52,7 +73,15 @@ export function createNavigation(ctx) {
       }
       const ids = ready && new Set(list.ids)
       const next = ready ? recent.filter(id => ids.has(id) && readable(list.byId[id], excluded)) : recent.slice()
-      if (opened && next[0] !== current && readable(list.byId[current], excluded)) {
+      if (next.length !== recent.length) {
+        const kept = new Set(next)
+        history.back = history.back.filter(id => kept.has(id))
+        history.forward = history.forward.filter(id => kept.has(id))
+        if (!kept.has(currentId)) currentId = undefined
+        if (moving && !kept.has(moving.id)) moving = undefined
+      }
+      if (opened && currentId !== current && readable(list.byId[current], excluded)) {
+        visit(current)
         const index = next.indexOf(current)
         if (index >= 0) next.splice(index, 1)
         next.unshift(current)
@@ -92,6 +121,34 @@ export function createNavigation(ctx) {
     listeners.clear()
     release()
   })
+
+  function destination(sessionId, direction) {
+    if (currentId !== sessionId || layout.panelInfo.getSnapshot().activePanelId !== null) return
+    const list = sessions.list.getSnapshot()
+    const current = list.byId[sessionId]
+    const excluded = archived()
+    if (!current?.retainedBy.mainView || !readable(current, excluded)
+      || sessions.binding(sessionId)?.session.getSnapshot().openState !== 'open') return
+    const id = history[direction].findLast(id =>
+      id !== sessionId && readable(list.byId[id], excluded) && list.ids.includes(id))
+    if (!id) return
+    const workspace = workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(id))
+    return { ...list.byId[id], workspaceTitle: workspace?.title, sourceName: sessionIdentity(ctx, id).name }
+  }
+
+  function open(id, direction) {
+    const list = sessions.list.getSnapshot()
+    if (!list.ids.includes(id) || !readable(list.byId[id], archived())) return false
+    moving = direction ? { direction, id } : undefined
+    try {
+      ctx.uiWorkspace.openSession(id)
+      return true
+    } catch (error) {
+      moving = undefined
+      throw error
+    }
+  }
+
   return {
     subscribe(listener) {
       listeners.add(listener)
@@ -104,21 +161,11 @@ export function createNavigation(ctx) {
       }
     },
     getSnapshot: () => recent,
-    previous(sessionId) {
-      if (layout.panelInfo.getSnapshot().activePanelId !== null) return
-      const list = sessions.list.getSnapshot()
-      if (!list.byId[sessionId]?.retainedBy.mainView) return
-      const excluded = archived()
-      const id = recent.find(id => id !== sessionId && readable(list.byId[id], excluded))
-      if (!id) return
-      const workspace = workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(id))
-      return { ...list.byId[id], workspaceTitle: workspace?.title, sourceName: sessionIdentity(ctx, id).name }
-    },
-    open(id) {
-      const list = sessions.list.getSnapshot()
-      if (!list.ids.includes(id) || !readable(list.byId[id], archived())) return false
-      ctx.uiWorkspace.openSession(id)
-      return true
+    destination, open,
+    move(sessionId, direction, id) {
+      // 菜单展开后目标可能已失效，不能悄悄改跳到新的相邻项。
+      if (!id || destination(sessionId, direction)?.id !== id) return false
+      return open(id, direction)
     },
   }
 }

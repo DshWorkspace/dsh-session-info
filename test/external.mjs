@@ -6,7 +6,7 @@ import { basename, join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
-import { openHost } from './host.mjs'
+import { openHost, withPhone } from './host.mjs'
 
 const codex = resolve(process.env.DSH_CODEX_DIR || '../DSH_ChatGPT')
 const { fixtureAgent } = await import(join(codex, 'test/support/acp-agent.mjs'))
@@ -64,7 +64,30 @@ async function checkScroll(page, colorScheme) {
   await style.evaluate(node => node.remove())
 }
 
-test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建', { timeout: 90000 }, async t => {
+/** 从手机聚合页的真实菜单复制，剪贴板应只含来源可识别的原始 ID。 */
+async function checkMobileCopies(page, errors) {
+  await withPhone(page, async phone => {
+    phone.on('pageerror', error => errors.push(error.message))
+    const more = phone.locator('[data-session-info]:visible [data-info=more]')
+    for (const [source, id] of [['codex', 'sample'], ['fixture', 'existing']]) {
+      await phone.locator(`[data-conversation-session="${source}:${id}"] [data-session-info]:visible`).waitFor()
+      await more.tap()
+      const copy = phone.getByRole('menuitem', { name: /Copy session ID/i })
+      await copy.waitFor()
+      // 测试 ACP 的握手未声明 fork。
+      if (source === 'fixture') assert.equal(await phone.getByRole('menuitem', { name: /Fork session/i }).count(), 0)
+      await copy.tap()
+      await phone.waitForFunction(async expected => await navigator.clipboard.readText() === expected, id)
+      if (source === 'codex') {
+        await more.tap()
+        await phone.getByRole('menuitem', { name: /Project sessions/ }).tap()
+        await phone.locator('[data-session-row="fixture:existing"]').getByRole('menuitem').tap()
+      }
+    }
+  })
+}
+
+test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建，手机复制原始 ID', { timeout: 90000 }, async t => {
   process.env.TMPDIR = resolve('.runtime')
   await mkdir(process.env.TMPDIR, { recursive: true })
   const home = await mkdtemp(join(process.env.TMPDIR, 'external-'))
@@ -96,7 +119,8 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   // 侧栏新建默认选中 DeepSeek 并要求确认，信息栏应直接沿用当前会话来源。
   const harnessDefault = { sourceId: 'dsh', skipPicker: false }
   await writeFile(join(agents, 'web-harness-default.json'), JSON.stringify({ harnessDefault }))
-  host = await openHost(home, { links: { 'dsh-for-codex': codex }, env: {
+  const plugins = process.env.DSH_TAB_DIR ? { 'dsh-tab': resolve(process.env.DSH_TAB_DIR) } : {}
+  host = await openHost(home, { plugins, links: { 'dsh-for-codex': codex }, env: {
     DSH_CODEX_CACHE_DIR: agents, DSH_CODEX_SOCKET: rpc.socketPath,
   } })
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN })
@@ -157,6 +181,7 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   await checkCodex('codex:sample')
   await checkScroll(page, 'light')
   await checkScroll(page, 'dark')
+  await checkMobileCopies(page, errors)
   assert.deepEqual(await page.evaluate(() => window.__DSH_CODEX_WEB_MODE__.harnessDefault), harnessDefault)
   const tree = page.getByRole('tree')
   // 让旧会话的查询滞留到新会话已显示分支，避免仅验证顺序返回的情况。
@@ -184,8 +209,15 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   await page.locator('[data-session-row="fixture:existing"]').waitFor({ state: 'hidden' })
   await search.press('Enter')
   await checkCodex('codex:sample')
-  await more.click()
-  await page.getByRole('menuitem', { name: /Previous session/ }).click()
+  async function travel(name) {
+    await more.click()
+    await page.getByRole('menuitem', { name }).click()
+  }
+  await travel(/Back to .*CLI session/)
+  await checkAcp()
+  await travel(/Forward to .*Checkout session/)
+  await checkCodex('codex:sample')
+  await travel(/Back to .*CLI session/)
   await checkAcp()
   await newSession(agent.name, true)
   await tree.getByText('Checkout session', { exact: true }).click()

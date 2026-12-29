@@ -5,6 +5,24 @@ import { dirname, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import pkg from '../package.json' with { type: 'json' }
 
+/** 在同一隔离 Profile 中开启独立触屏页面，复用原页的登录与上次会话。 */
+export async function withPhone(page, check) {
+  const phone = await page.context().browser().newPage({
+    locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 760 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+    storageState: await page.context().storageState(), permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  try {
+    phone.setDefaultTimeout(10000)
+    const origin = new URL(page.url()).origin
+    await phone.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await phone.goto(page.url())
+    await check(phone)
+  } finally {
+    await phone.close()
+  }
+}
+
 /** 用独立的本地 Profile 启动 DSH。links 供需要自定义 patch 的可选插件使用。 */
 export async function openHost(home, { plugins = {}, links = {}, env = {} } = {}) {
   const profile = join(home, 'profiles', 'web')

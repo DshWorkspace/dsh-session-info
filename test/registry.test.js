@@ -26,6 +26,15 @@ test('卸载后旧注销函数不影响同 ID 的新注册，订阅者只接收�
   assert.deepEqual(updates, [1, 0, 1])
 })
 
+test('扩展可以建议加入手机菜单，不允许主动占据常驻区', () => {
+  const { registry, register } = setup()
+  register('A', { mobileArea: 'more' })
+  register('B', { mobileArea: 'left' })
+  register('C', {})
+  assert.deepEqual(registry.getSnapshot().map(item => item.mobileArea), ['more', 'hidden', 'hidden'])
+  assert.ok(registry.getSnapshot().every(item => item.defaultArea === 'hidden'))
+})
+
 test('独立观察、同目标防重入、执行前复核状态，卸载与切换会话撤销未完成操作', async () => {
   const { registry, register } = setup()
   const listeners = new Set()

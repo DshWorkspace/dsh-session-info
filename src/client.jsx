@@ -1,7 +1,8 @@
 import { conversationPhase } from '@deepseek-ai/dsh-client-ui-conversation'
 import {
-  FishLogo, IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconChevronLeftOutlineRegular,
-  IconFlatListOutlineRegular, IconFolderOpenRegular, IconNewChatOutlineRegular, IconUsersOutlineRegular,
+  FishLogo, IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular,
+  IconCopyOutlineRegular, IconFlatListOutlineRegular, IconFolderOpenRegular, IconGitBranchOutlineRegular,
+  IconNewChatOutlineRegular, IconUsersOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { useSyncExternalStore } from 'react'
@@ -25,10 +26,13 @@ function builtins(t) {
     item('directory', IconFolderOpenRegular, 'left'),
     item('newSession', IconNewChatOutlineRegular, 'left', true),
     item('agent', IconAgentPresetOutlineRegular, 'left'),
-    item('branch', IconBranchOutlineRegular, 'left'),
+    item('branch', IconGitBranchOutlineRegular ?? IconBranchOutlineRegular, 'left'),
     { ...item('running', IconUsersOutlineRegular, 'right'), conditional: true },
     item('previous', IconChevronLeftOutlineRegular, 'more', true),
+    item('forward', IconChevronRightOutlineRegular, 'more', true),
     item('project', IconFlatListOutlineRegular, 'more', true),
+    { ...item('forkSession', IconBranchOutlineRegular, 'hidden', true), mobileArea: 'more' },
+    { ...item('copySessionId', IconCopyOutlineRegular, 'hidden', true), mobileArea: 'more' },
   ]
 }
 
@@ -50,7 +54,7 @@ function layoutSource(config) {
   }
 }
 
-function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useWorkspaces,
+function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useWorkspaces, useSessionAccess,
   useWorkspaceAccess, useMobile, usePreferences, useItems, ctx, form, navigation }) {
   const phase = useConversation(view => conversationPhase(session, view))
   const host = useProjection('workingDirectoryHost')
@@ -66,11 +70,11 @@ function SessionInfo({ sessionId, session, source, t, useConversation, useProjec
   const AgentIcon = source.Icon ?? (source.id === 'dsh' ? FishLogo : IconAgentPresetOutlineRegular)
   return <Bar key={JSON.stringify([sessionId, workspace?.workspaceId, source.id, cwd, host?.id])}
     {...{ ctx, sessionId, source, AgentIcon, workspace, create, t, cwd, items, mobile, preferences, form, navigation }}
-    execHostId={host?.id} running={session.running} />
+    execHostId={host?.id} running={session.running} useSessionAccess={useSessionAccess} />
 }
 
 export const inject = ['slots', 'sessions', 'locale', 'uiWorkspace', 'workspaces', 'uiResponsive', 'uiSession',
-  'uiSession.sessionStatus', 'layout', 'conversation', 'remote', 'remoteAccess', 'configForms']
+  'uiSession.sessionStatus', 'layout', 'conversation', 'remote', 'remoteAccess', 'configForms', 'contextMenus']
 
 /** 与队列、目标、待办共用 DSH 插槽。扩展只注册一次，所有输入框和设置页共享同一份清单。 */
 export function apply(ctx, config) {

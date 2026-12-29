@@ -14,6 +14,30 @@ const items = [
 const plugin = { id: 'terminal/open', label: 'Terminal', defaultArea: 'hidden', defaultIconOnly: true }
 const ids = (rows, area) => rows.filter(row => row.area === area).map(row => row.id)
 
+test('前进继承原按钮的位置和可见性，用户重新摆放后两项互不影响', () => {
+  const next = [...items, { id: 'forward', defaultArea: 'more', defaultIconOnly: true }]
+  const saved = moveItem(resolveLayout(undefined, {}, items), 'previous', 'left', 'agent')
+  const upgrade = rows => resolveLayout(JSON.stringify(rows), {}, next)
+  const first = upgrade(saved)
+  assert.deepEqual(ids(first, 'left'), ['directory', 'newSession', 'previous', 'forward', 'agent', 'branch'])
+  const hidden = upgrade(moveItem(saved, 'previous', 'hidden'))
+  assert.deepEqual(ids(hidden, 'hidden'), ['previous', 'forward'])
+  assert.equal(hidden.find(row => row.id === 'forward').restoreArea, 'left')
+  const changed = moveItem(first, 'forward', 'right')
+  assert.deepEqual(upgrade(changed), changed)
+})
+
+test('移动端新增操作默认只进更多，桌面不变，已配置的隐藏和固定优先', () => {
+  const next = [...items, ...['forkSession', 'copySessionId', 'search/reveal'].map(id =>
+    ({ id, defaultArea: 'hidden', mobileArea: 'more' }))]
+  const saved = JSON.stringify(resolveLayout(undefined, {}, items))
+  assert.deepEqual(ids(resolveLayout(saved, {}, next), 'hidden'), ['forkSession', 'copySessionId', 'search/reveal'])
+  const phone = resolveLayout(saved, {}, next, true)
+  assert.deepEqual(ids(phone, 'more'), ['previous', 'project', 'forkSession', 'copySessionId', 'search/reveal'])
+  const changed = moveItem(moveItem(phone, 'forkSession', 'hidden'), 'search/reveal', 'left')
+  assert.deepEqual(resolveLayout(JSON.stringify(changed), {}, next, true), changed)
+})
+
 test('每端未调整时独立继承旧开关，重置后只采用出厂布局', () => {
   const legacy = { directory: false, newSession: true, agent: true, branch: false }
   const defaults = resolveLayout(undefined, undefined, items)

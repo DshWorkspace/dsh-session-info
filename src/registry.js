@@ -12,7 +12,7 @@ export function createRegistry(builtins, wrapIcon) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    register({ id, label, Icon, resolve, observe, run, conditional = false, defaultIconOnly = false }) {
+    register({ id, label, Icon, resolve, observe, run, conditional = false, defaultIconOnly = false, mobileArea }) {
       if (typeof id !== 'string' || !/^.+\/.+$/.test(id) || !label || !Icon) {
         throw new TypeError('A session bar item requires a package/id, label and Icon')
       }
@@ -20,6 +20,8 @@ export function createRegistry(builtins, wrapIcon) {
       const lifetime = new AbortController()
       const item = {
         id, Icon: wrapIcon(Icon), conditional, defaultIconOnly, defaultArea: 'hidden',
+        // 扩展只能建议在移动端菜单中提供入口，不能主动占据常驻位置。
+        mobileArea: mobileArea === 'more' ? 'more' : 'hidden',
         label() {
           try {
             const text = typeof label === 'function' ? label() : label
