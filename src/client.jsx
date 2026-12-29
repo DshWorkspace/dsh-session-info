@@ -1,7 +1,7 @@
 import { conversationPhase } from '@deepseek-ai/dsh-client-ui-conversation'
 import {
   Button, FishLogo, IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconFolderOpenRegular,
-  IconWarningOutlineRegular, Toast, Tooltip, writeClipboard,
+  IconNewChatOutlineRegular, IconWarningOutlineRegular, Toast, Tooltip, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
 import { useEffect, useRef, useState } from 'react'
@@ -77,24 +77,40 @@ function Directory({ cwd, t }) {
   </>
 }
 
-function SessionInfo({ session, source, t, useConversation, useProjection, useDirectory, useAgent, useBranch }) {
+function NewSession({ workspace, source, t, useWorkspaceAccess }) {
+  const allowed = useWorkspaceAccess(workspace.workspaceId, 'session/create')
+  if (!allowed) return null
+  const label = t('create', { workspace: workspace.title, agent: source.name })
+  return <Tooltip label={label} side="top" portal>
+    <Button size="sm" data-info="newSession" aria-label={label} onClick={() => source.start(workspace.workspaceId)}>
+      <IconNewChatOutlineRegular size={16} />
+    </Button>
+  </Tooltip>
+}
+
+function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useDirectory, useAgent,
+  useBranch, useNewSession, useWorkspaces, useWorkspaceAccess }) {
   const phase = useConversation(view => conversationPhase(session, view))
   const host = useProjection('workingDirectoryHost')
   const projected = useProjection('workingDirectory')
   const cwd = host?.cwd ?? resolveWorkingDirectory(projected, session.cwd)
   const directory = useDirectory(value => value) && cwd
+  const create = useNewSession(value => value) && source.start
+  // 工作目录可能是临时检出，分栏也可能指向不同项目。只认当前输入框的会话归属。
+  const workspace = useWorkspaces(state => create && state.items.find(item => item.sessionIds.includes(sessionId)))
   const agent = useAgent(value => value) && source.name
   const branch = useBranch(value => value) && !host && cwd && source.scopeId
-  if (phase === 'blank' || session.removed || !(directory || agent || branch)) return null
+  if (phase === 'blank' || session.removed || !(directory || workspace || agent || branch)) return null
   const Icon = source.Icon ?? (agent === 'DeepSeek' ? FishLogo : IconAgentPresetOutlineRegular)
   return <div data-session-info="" key={JSON.stringify([source.scopeId, cwd])}>
     {directory && <Directory cwd={cwd} t={t} />}
+    {workspace && <NewSession {...{ workspace, source, t, useWorkspaceAccess }} />}
     {agent && <Detail field="agent" text={agent} icon={<Icon size={16} {...source.iconProps} />} />}
     {branch && <Branch scopeId={source.scopeId} cwd={cwd} running={session.running} />}
   </div>
 }
 
-export const inject = ['slots', 'sessions', 'locale']
+export const inject = ['slots', 'sessions', 'locale', 'uiWorkspace']
 
 /** 与 DSH 队列、目标和待办共用输入框上方的列表插槽，不替换输入框。 */
 export function apply(ctx, config) {

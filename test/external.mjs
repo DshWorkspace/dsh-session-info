@@ -36,7 +36,7 @@ function history(root, cwd) {
   }
 }
 
-test('聚合页与独立页按当前 Codex 和 ACP 会话显示实际目录、来源和 Git 分支', { timeout: 90000 }, async t => {
+test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建', { timeout: 90000 }, async t => {
   process.env.TMPDIR = resolve('.runtime')
   await mkdir(process.env.TMPDIR, { recursive: true })
   const home = await mkdtemp(join(process.env.TMPDIR, 'external-'))
@@ -58,12 +58,16 @@ test('聚合页与独立页按当前 Codex 和 ACP 会话显示实际目录、�
     execFileSync('git', ['init', '-q', '-b', branch, path])
   }
   const rpc = await nativeRpc(t, history(home, cwd))
-  const agent = fixtureAgent(join(home, 'agent.jsonl')).configuration
+  const fixture = fixtureAgent(join(home, 'agent.jsonl'))
+  const agent = fixture.configuration
   await mkdir(agents, { recursive: true })
   await mkdir(join(home, 'node_modules'))
   await symlink(join(codex, 'node_modules/@agentclientprotocol'), join(home, 'node_modules/@agentclientprotocol'), 'dir')
   await writeFile(join(profile, 'cordis.patch.yml'), await readFile(join(codex, 'profile/web-mode.yml')))
   await writeFile(join(agents, 'acp-settings.json'), JSON.stringify({ revision: 1, agents: [agent] }))
+  // 侧栏新建默认选中 DeepSeek 并要求确认，信息栏应直接沿用当前会话来源。
+  const harnessDefault = { sourceId: 'dsh', skipPicker: false }
+  await writeFile(join(agents, 'web-harness-default.json'), JSON.stringify({ harnessDefault }))
   host = await openHost(home, { links: { 'dsh-for-codex': codex }, env: {
     DSH_CODEX_CACHE_DIR: agents, DSH_CODEX_SOCKET: rpc.socketPath,
   } })
@@ -91,8 +95,37 @@ test('聚合页与独立页按当前 Codex 和 ACP 会话显示实际目录、�
   }
   const checkAcp = () => check('fixture:existing', home, agent.name, 'main')
   const checkCodex = id => check(id, cwd, 'Codex', 'topic/checkout')
+
+  async function newSession(source, aggregate) {
+    await page.locator('[data-session-info]:visible [data-info="newSession"]').click()
+    const hero = page.locator('[data-content-phase="hero"][data-conversation-session]:visible')
+    const editor = hero.locator('[data-composer-input][contenteditable=true]')
+    await editor.waitFor()
+    if (aggregate) {
+      const selected = hero.locator('[data-slot="conversation.hero.agentPreset"] button')
+      assert.equal((await selected.innerText()).trim(), source)
+    }
+    assert.equal((await editor.innerText()).trim(), '')
+    assert.equal(await hero.locator('[data-session-info]').count(), 0)
+    const id = await hero.getAttribute('data-conversation-session')
+    if (source === 'Codex') {
+      assert.match(id, aggregate ? /^codex:web-new-/ : /^web-new-/)
+      // 草稿由 Codex 网页保存，核对它实际准备提交的目录和项目，而非只看工作区标题。
+      const draft = await page.evaluate(id => JSON.parse(sessionStorage.getItem('dsh.codex.local-sessions'))
+        .find(item => item.id === id), id.replace(/^codex:/, ''))
+      assert.equal(draft.cwd, home)
+      assert.equal(draft.projectId, 'project')
+      assert.equal(draft.worktree, undefined)
+    } else {
+      assert.equal(id, 'fixture:new-native')
+      const created = (await fixture.messages()).findLast(item => item.method === 'new')
+      assert.equal(created.cwd, home)
+    }
+  }
+
   await page.goto(new URL('/?mode=aggregate', host.url).href)
   await checkCodex('codex:sample')
+  assert.deepEqual(await page.evaluate(() => window.__DSH_CODEX_WEB_MODE__.harnessDefault), harnessDefault)
   const tree = page.getByRole('tree')
   // 让旧会话的查询滞留到新会话已显示分支，避免仅验证顺序返回的情况。
   const pending = Promise.withResolvers()
@@ -104,11 +137,17 @@ test('聚合页与独立页按当前 Codex 和 ACP 会话显示实际目录、�
   await late.fulfill({ json: { cwd, branch: 'stale' } })
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   assert.equal(await page.locator('[data-session-info]:visible [data-info="branch"]').innerText(), 'main')
+  await newSession(agent.name, true)
   await tree.getByText('Checkout session', { exact: true }).click()
   await checkCodex('codex:sample')
+  await newSession('Codex', true)
   await page.goto(new URL('/?mode=codex', host.url).href)
   await checkCodex('sample')
+  await newSession('Codex', false)
   await page.goto(new URL('/?mode=acp:fixture', host.url).href)
   await checkAcp()
+  await newSession(agent.name, false)
+  assert.equal((await fixture.messages()).some(item => item.method === 'prompt'), false)
+  assert.equal(rpc.calls.some(call => call.method === 'turn/start'), false)
   assert.deepEqual(errors, [])
 })

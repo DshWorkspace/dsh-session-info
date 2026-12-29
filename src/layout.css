@@ -1,6 +1,7 @@
 /* 宽度跟随输入框和分栏，控件使用 DSH 的字号、间距和主题色。 */
 [data-session-info] {
   display: flex;
+  container-type: inline-size;
   align-items: center;
   align-self: center;
   min-width: 0;
@@ -30,6 +31,12 @@
   color: var(--dsw-alias-label-primary);
 }
 
+[data-session-info] > [data-info="newSession"] {
+  flex: none;
+  width: 28px;
+  padding: 0;
+}
+
 /* 长分支先收窄，常见项目名和短来源在手机上仍可完整阅读。 */
 [data-session-info] > [data-info="directory"]:not(:only-child) {
   flex: none;
@@ -39,6 +46,16 @@
 [data-session-info] > [data-info="agent"]:not(:last-child) {
   flex: none;
   max-width: 31%;
+}
+
+@container (width < 420px) {
+  [data-session-info] > [data-info]:not([data-info="newSession"]) {
+    padding-inline: 4px;
+  }
+
+  [data-session-info]:has([data-info="newSession"]) > [data-info="directory"]:not(:only-child) {
+    max-width: calc(50% - 14px);
+  }
 }
 
 [data-session-info] > [data-info] > span:first-child {

@@ -72,3 +72,19 @@ test('独立 ACP 页使用实际 Agent 名称和页面标识', t => {
   assert.equal(source.scopeId, 'acp:fixture:one')
   assert.equal(source.Icon, sidebar.component)
 })
+
+test('极简聚合页从无前缀的 Codex 会话新建时明确传递来源和项目，停用的 ACP 只能查看', t => {
+  page(t, 'aggregate', true)
+  const calls = []
+  const picker = { choices: [{ id: 'codex' }], start: (...args) => calls.push(args) }
+  const action = { options: { id: 'harness-session-source' }, inject: () => ({ picker }) }
+  const uiWorkspace = { startSession: () => assert.fail('不能退回默认来源') }
+  const ctx = { sessions, uiWorkspace, slots: {
+    entriesOfSlot: key => key === 'sidebar.session.action' ? [action] : slots.entriesOfSlot(key),
+  } }
+  sessionSource(ctx, 'one').start('project:A')
+  assert.deepEqual(calls, [[uiWorkspace, 'codex', 'project:A']])
+  const disabled = sessionSource(ctx, 'fixture:one')
+  assert.equal(disabled.name, 'Local Agent')
+  assert.equal(disabled.start, undefined)
+})

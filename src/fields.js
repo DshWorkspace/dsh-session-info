@@ -1,1 +1,1 @@
-export const fields = ['directory', 'agent', 'branch']
+export const fields = ['directory', 'newSession', 'agent', 'branch']

@@ -4,12 +4,14 @@ import { fields } from './fields.js'
 
 export const labels = {
   zh: {
-    directory: '工作目录', agent: 'Agent 来源', branch: 'Git 分支',
+    directory: '工作目录', newSession: '新会话按钮', agent: 'Agent 来源', branch: 'Git 分支',
+    create: '在「{workspace}」用 {agent} 新建会话',
     copy: '复制工作目录', copied: '已复制工作目录', copyFailed: '无法复制工作目录',
     saveFailed: '无法保存会话信息栏设置',
   },
   en: {
-    directory: 'Working directory', agent: 'Agent source', branch: 'Git branch',
+    directory: 'Working directory', newSession: 'New session button', agent: 'Agent source', branch: 'Git branch',
+    create: 'New session in {workspace} with {agent}',
     copy: 'Copy working directory', copied: 'Working directory copied', copyFailed: 'Could not copy working directory',
     saveFailed: 'Could not save session info settings',
   },

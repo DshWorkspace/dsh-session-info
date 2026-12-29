@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Session info",
-    "description": "Show the working directory, agent and Git branch above the message box."
+    "description": "See the working directory, agent and Git branch. Start another session in the same project with the same agent."
   }
 }

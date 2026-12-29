@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "会话信息栏",
-    "description": "在输入框上方显示当前会话的工作目录、Agent 来源和 Git 分支。"
+    "description": "在输入框上方显示工作目录、Agent 来源和 Git 分支，支持用当前 Agent 在同一项目新建会话。"
   }
 }
