@@ -10,7 +10,7 @@
   width: calc(min(var(--dsh-composer-card-max-width), 100% - 2 * var(--dsh-composer-side-clearance))
     - 4 * var(--dsh-composer-dock-inset));
   margin-bottom: calc(0px - var(--dsh-composer-stack-gap) - 3px);
-  padding: 6px 4px 9px;
+  padding: 2px 4px 5px;
   border-radius: var(--dsw-radius-lg) var(--dsw-radius-lg) 0 0;
   /* 停靠区顶部的渐变会透出滚动中的消息，工具栏自身需要实色表面。 */
   background: var(--dsw-alias-bg-module-platform);

@@ -100,9 +100,10 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     const [line, box] = await Promise.all([bar.boundingBox(), card.boundingBox()])
     const inset = line.x - box.x
     assert.ok(inset > 0 && Math.abs(box.width - line.width - 2 * inset) < 1)
-    assert.ok(line.y + line.height >= box.y && box.y - line.y <= 44, JSON.stringify({ line, box }))
+    assert.ok(line.y + line.height >= box.y && box.y - line.y <= 32, JSON.stringify({ line, box }))
     assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth))
     const [folder, action] = await Promise.all([directory.boundingBox(), newSession.boundingBox()])
+    assert.ok(folder.height >= 28 && action.height >= 28)
     assert.ok(folder.y > line.y && folder.y + folder.height < box.y)
     assert.ok(Math.abs(folder.y + folder.height / 2 - (line.y + box.y) / 2) < 1)
     assert.ok(action.x >= folder.x + folder.width - 1 && action.x <= folder.x + folder.width + 4)
@@ -119,6 +120,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
       await page.keyboard.press('Escape')
     }
     if (process.env.SCREENSHOTS) {
+      if (width === 1360) await directory.hover()
       await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', width + '.png') })
     }
   }
