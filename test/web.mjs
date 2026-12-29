@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { basename, join, resolve } from 'node:path'
+import test from 'node:test'
+import { chromium, firefox } from 'playwright-core'
+import { openHost } from './host.mjs'
+
+/** 用两个别名工作区确认信息栏读取实际会话目录，避免和侧栏标题混淆。 */
+async function seed(home, paths) {
+  const now = new Date().toISOString()
+  const workspaces = {}
+  for (const [title, path] of Object.entries(paths)) {
+    await mkdir(path)
+    workspaces[crypto.randomUUID()] = { title, path, sessionIds: [], createdAt: now, updatedAt: now }
+  }
+  const workspaceIds = Object.keys(workspaces)
+  await mkdir(join(home, 'storages'))
+  await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({
+    unit: { name: 'workspace', version: 2 },
+    global: { initialized: true, workspaceIds, defaultWorkspaceId: workspaceIds[0], archivedSessionIds: [], pinnedSessionIds: [] },
+    tables: { workspaces },
+  }))
+}
+
+test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话变化', { timeout: 90000 }, async t => {
+  process.env.TMPDIR = resolve('.runtime')
+  await mkdir(process.env.TMPDIR, { recursive: true })
+  const home = await mkdtemp(join(process.env.TMPDIR, 'native-'))
+  const alpha = join(home, 'dsh-workspace')
+  const beta = join(home, '另一目录 with spaces')
+  const git = (...args) => execFileSync('git', ['-C', alpha, ...args])
+  // 让这一轮一直保持运行，停止时可直接验证分支刷新，无需真实模型。
+  const model = createServer(req => req.resume()).listen(0, '127.0.0.1')
+  let host, browser, page
+  const errors = []
+  t.after(async () => {
+    if (!t.passed && page && !page.isClosed()) {
+      console.error(errors, (await page.locator('body').innerText()).slice(-1300))
+    }
+    await browser?.close()
+    await host?.close()
+    model.closeAllConnections()
+    model.close()
+    await rm(home, { recursive: true, force: true })
+  })
+  await once(model, 'listening')
+  await seed(home, { Alpha: alpha, Beta: beta })
+  git('init', '-q', '-b', 'main')
+  host = await openHost(home, { env: { DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + model.address().port } })
+  const engine = process.env.FIREFOX_BIN ? firefox : chromium
+  browser = await engine.launch({ executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN })
+  page = await browser.newPage({ viewport: { width: 1360, height: 880 }, locale: 'en-US', reducedMotion: 'reduce',
+    ...(engine === chromium && { permissions: ['clipboard-write', 'clipboard-read'] }) })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', msg => { if (msg.type() === 'error') console.warn(msg.text().slice(0, 500)) })
+  const lookups = []
+  page.on('request', req => {
+    const url = new URL(req.url())
+    if (url.pathname === '/api/session-info/branch') lookups.push(url.searchParams.get('sessionId'))
+  })
+  await page.route('**/*', route => new URL(route.request().url()).origin === host.url.origin ? route.continue() : route.abort())
+  const button = name => page.getByRole('button', { name, exact: true })
+  const bar = page.locator('[data-session-info]:visible')
+  const directory = bar.locator('[data-info="directory"]')
+  const branch = bar.locator('[data-info="branch"]')
+  const agent = bar.locator('[data-info="agent"]')
+  const card = page.locator('[data-composer-card]:visible')
+  const editor = card.locator('[data-composer-input][contenteditable=true]')
+  const tree = page.getByRole('tree')
+  const active = page.locator('[data-conversation-session]:visible')
+  async function reveal(title) {
+    const row = tree.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(title, { exact: true }) })
+    await row.hover()
+    if (await row.getAttribute('aria-expanded') === 'false') await row.click()
+  }
+  async function start(title, cwd) {
+    await reveal(title)
+    await button('New session in ' + title).click()
+    await page.locator('[data-content-phase=hero]').getByText(title, { exact: true }).waitFor()
+    await editor.fill('Testing ' + title)
+    assert.equal(await bar.count(), 0)
+    const count = lookups.length
+    await button('Send message').click()
+    await button('Stop generating').waitFor()
+    await directory.getByText(basename(cwd), { exact: true }).waitFor()
+    assert.equal(await agent.innerText(), 'DeepSeek')
+    assert.equal(await agent.locator('svg').count(), 1)
+    const id = await active.getAttribute('data-conversation-session')
+    assert.ok(lookups.slice(count).every(key => key === id))
+    return id
+  }
+  async function layout(width) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const [line, box] = await Promise.all([bar.boundingBox(), card.boundingBox()])
+    assert.ok(line.y + line.height <= box.y && line.height <= 30, JSON.stringify({ line, box }))
+    assert.ok(Math.abs(line.x - box.x) < 1 && Math.abs(line.width - box.width) < 1)
+    assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth))
+    assert.ok(await directory.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
+    if (width === 360) {
+      assert.ok(await branch.evaluate(el => el.lastElementChild.scrollWidth > el.lastElementChild.clientWidth))
+      await branch.click()
+      await page.getByRole('tooltip').getByText('topic/check-layout-with-a-long-branch-name').waitFor()
+      await page.keyboard.press('Escape')
+    }
+    if (process.env.SCREENSHOTS) {
+      await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', width + '.png') })
+    }
+  }
+  await page.goto(host.url.href)
+  await button('Continue').click()
+  const first = await start('Alpha', alpha)
+  await branch.getByText('main', { exact: true }).waitFor()
+  assert.equal(lookups.length, 1)
+  // 无悬停设备（含 headless Firefox）上 DSH 的提示只在键盘聚焦时出现。
+  if (await page.evaluate(() => matchMedia('(any-hover: hover)').matches)) await directory.hover()
+  else {
+    await page.keyboard.press('Tab')
+    await directory.focus()
+  }
+  await page.getByRole('tooltip').getByText(alpha, { exact: true }).waitFor()
+  await directory.click()
+  await page.getByText('Working directory copied', { exact: true }).waitFor()
+  if (engine === chromium) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), alpha)
+  await layout(1360)
+  git('symbolic-ref', 'HEAD', 'refs/heads/topic/check-layout-with-a-long-branch-name')
+  await button('Stop generating').click()
+  await branch.getByText('topic/check-layout-with-a-long-branch-name', { exact: true }).waitFor()
+  await layout(360)
+  await page.setViewportSize({ width: 1360, height: 880 })
+  git('symbolic-ref', 'HEAD', 'refs/heads/second')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await branch.getByText('second', { exact: true }).waitFor()
+  // 同一个会话在 Host 与网页先后收到工作树变更。目录还未对齐时隐藏分支。
+  await page.route('**/api/session-info/branch?*', route =>
+    route.fulfill({ json: { cwd: beta, branch: 'wrong-checkout' } }), { times: 1 })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await branch.waitFor({ state: 'hidden' })
+  assert.equal(await directory.innerText(), basename(alpha))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await branch.getByText('second', { exact: true }).waitFor()
+  const second = await start('Beta', beta)
+  assert.notEqual(first, second)
+  await button('Stop generating').click()
+  await button('Stop generating').waitFor({ state: 'hidden' })
+  assert.equal(await branch.count(), 0)
+  const returnToFirst = async () => {
+    await reveal('Alpha')
+    await tree.locator('[data-row-key="session:' + first + '"]').click()
+    await active.and(page.locator('[data-conversation-session="' + first + '"]')).waitFor()
+  }
+  await returnToFirst()
+  await branch.getByText('second', { exact: true }).waitFor()
+  assert.equal(await directory.innerText(), basename(alpha))
+
+  async function settings() {
+    await button('Plugins').click()
+    await page.locator('[data-plugin-package="dsh-session-info"]').getByRole('button').click()
+  }
+  async function toggle(name, checked) {
+    const control = { name, exact: true }
+    await page.getByRole('switch', control).click()
+    await page.getByRole('switch', { ...control, checked }).waitFor()
+  }
+  await settings()
+  await toggle('Git branch', false)
+  await toggle('Agent source', false)
+  const reads = lookups.length
+  await returnToFirst()
+  await directory.waitFor()
+  assert.equal(await agent.count(), 0)
+  assert.equal(await branch.count(), 0)
+  assert.equal(lookups.length, reads)
+  await settings()
+  await toggle('Working directory', false)
+  await returnToFirst()
+  await editor.fill('Keep this draft')
+  assert.equal(await bar.count(), 0)
+  await settings()
+  await toggle('Working directory', true)
+  await toggle('Agent source', true)
+  await toggle('Git branch', true)
+  await returnToFirst()
+  await branch.getByText('second', { exact: true }).waitFor()
+  await settings()
+  await toggle('Enable Session info', false)
+  await returnToFirst()
+  await editor.waitFor()
+  await bar.waitFor({ state: 'hidden' })
+  assert.equal(await editor.innerText(), 'Keep this draft')
+  assert.deepEqual(errors, [])
+})

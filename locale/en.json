@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Session info",
+    "description": "Show the working directory, agent and Git branch above the message box."
+  }
+}

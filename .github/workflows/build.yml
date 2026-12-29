@@ -1,0 +1,90 @@
+name: Build
+on: push
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '26.13.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      archive: ${{ steps.info.outputs.archive }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Check version and release notes
+        id: info
+        run: |
+          archive=$(node -p 'const {name,version} = require("./package.json"); name + "-" + version + ".tgz"')
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+            grep -q '[^[:space:]]' ".github/releases/$GITHUB_REF_NAME.md"
+          fi
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm test
+      - name: Build installable plugin
+        run: |
+          npm pkg set repository.type=git "repository.url=git+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          npm run package:plugin
+      - name: Test on DSH Web
+        run: |
+          npm install --prefix .runtime/host --no-save @deepseek-ai/dsh@0.4.0-rc.1
+          npm install --prefix .runtime/installed --no-save "./artifacts/${{ steps.info.outputs.archive }}"
+          ./node_modules/.bin/playwright-core install --with-deps chromium
+          DSH_BIN="$PWD/.runtime/host/node_modules/.bin/dsh" \
+            SESSION_INFO_DIR="$PWD/.runtime/installed/node_modules/dsh-session-info" npm run test:web
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dsh-session-info
+          path: artifacts/${{ steps.info.outputs.archive }}
+          if-no-files-found: error
+
+  publish-npm:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        with:
+          name: dsh-session-info
+      - run: npm publish "./$ARCHIVE" --access public
+        env:
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/releases
+      - uses: actions/download-artifact@v8
+        with:
+          name: dsh-session-info
+          path: artifacts
+      - run: |
+          gh release create "$GITHUB_REF_NAME" "artifacts/$ARCHIVE" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file ".github/releases/$GITHUB_REF_NAME.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
