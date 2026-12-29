@@ -76,6 +76,33 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   const editor = card.locator('[data-composer-input][contenteditable=true]')
   const tree = page.getByRole('tree')
   const active = page.locator('[data-conversation-session]:visible')
+  // 外部锚点菜单不能挤占停靠区，不论队列和滚动容器中有多少内容。
+  const positions = () => bar.evaluate(el => {
+    const seat = el.closest('[data-composer-seat]')
+    const rect = node => {
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    const queue = seat.querySelector('[data-queue-dock]')
+    return {
+      bar: rect(el), queue: queue && rect(queue), card: rect(seat.querySelector('[data-composer-card]')),
+      more: rect(el.querySelector('[data-info=more]')), seat: rect(seat),
+    }
+  })
+  async function checkPopupLayout() {
+    const before = await positions()
+    await button('More session actions').click()
+    const project = page.getByRole('menuitem', { name: /Project sessions/ })
+    await project.waitFor()
+    assert.deepEqual(await positions(), before, '打开更多菜单时停靠区应保持原位')
+    await project.click()
+    const search = page.getByRole('searchbox', { name: 'Search project sessions' })
+    await search.waitFor()
+    assert.deepEqual(await positions(), before, '切到项目会话列表时停靠区应保持原位')
+    await search.press('Escape')
+    await search.waitFor({ state: 'hidden' })
+    assert.deepEqual(await positions(), before, '关闭菜单时停靠区应保持原位')
+  }
   async function reveal(title) {
     const row = tree.locator('[data-row-key^="workspace:"]').filter({ has: page.getByText(title, { exact: true }) })
     await row.hover()
@@ -144,6 +171,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await page.getByText('Working directory copied', { exact: true }).waitFor()
   if (engine === chromium) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), alpha)
   await layout(1360)
+  await checkPopupLayout()
   await checkCustomize(page)
   await checkPlugin(page, first, alpha)
   // 原生队列与信息栏都紧接下方控件，检查两者共同出现时的边界和点击。
@@ -164,6 +192,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     }))
   }
   await checkJoined()
+  await checkPopupLayout()
   if (process.env.SCREENSHOTS) {
     await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue.png') })
   }
@@ -206,8 +235,10 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   const parallel = await active.getAttribute('data-conversation-session')
   const other = bar.locator('[data-info=running]')
   await other.getByText('Running here: 1').waitFor()
+  const beforeRunning = await positions()
   await other.click()
   await page.locator('[data-session-row="' + first + '"]').waitFor()
+  assert.deepEqual(await positions(), beforeRunning, '同目录会话菜单不能挤占输入栏')
   assert.equal(await page.locator('[data-session-row]').count(), 1)
   if (process.env.SCREENSHOTS) await page.screenshot({ path: resolve('.runtime/running.png') })
   await page.keyboard.press('Escape')

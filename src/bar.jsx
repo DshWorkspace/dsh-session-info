@@ -177,10 +177,13 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
         <IconEllipsisOutlineRegular size={16} />
       </Button>}
     </div>
-    {popup?.kind === 'more' && <Menu open autoFocus dense portal side="top" align="end" anchor={null}
-      anchorRef={more} items={actions} onClose={close} onSelect={select} maxVisibleRows={10} />}
-    {list && <SessionMenu {...{ ctx, sessionId, workspaceId, navigation, close, t }}
-      ids={popup.kind === 'running' ? others.ids : undefined} anchor={popup.anchor} />}
+    {/* 两个菜单都锚定已有按钮。弹层挂在 body，原位的空容器不能给停靠栈增加间距。 */}
+    <span hidden>
+      {popup?.kind === 'more' && <Menu open autoFocus dense portal side="top" align="end" anchor={null}
+        anchorRef={more} items={actions} onClose={close} onSelect={select} maxVisibleRows={10} />}
+      {list && <SessionMenu {...{ ctx, sessionId, workspaceId, navigation, close, t }}
+        ids={popup.kind === 'running' ? others.ids : undefined} anchor={popup.anchor} />}
+    </span>
     {popup?.kind === 'customize' && <Modal open title={t('customize')} className="session-info-dialog"
       contentClassName="session-info-dialog-content" onClose={close} closeLabel={t('close')}>
       <Settings {...{ t, form, items, mobile }} />
