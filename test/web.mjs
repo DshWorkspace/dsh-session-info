@@ -98,16 +98,20 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     await page.setViewportSize({ width, height: 800 })
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
     const [line, box] = await Promise.all([bar.boundingBox(), card.boundingBox()])
-    assert.ok(line.y + line.height <= box.y && line.height <= 30, JSON.stringify({ line, box }))
-    assert.ok(Math.abs(line.x - box.x) < 1 && Math.abs(line.width - box.width) < 1)
+    const inset = line.x - box.x
+    assert.ok(inset > 0 && Math.abs(box.width - line.width - 2 * inset) < 1)
+    assert.ok(line.y + line.height >= box.y && box.y - line.y <= 44, JSON.stringify({ line, box }))
     assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth))
     const [folder, action] = await Promise.all([directory.boundingBox(), newSession.boundingBox()])
+    assert.ok(folder.y > line.y && folder.y + folder.height < box.y)
+    assert.ok(Math.abs(folder.y + folder.height / 2 - (line.y + box.y) / 2) < 1)
     assert.ok(action.x >= folder.x + folder.width - 1 && action.x <= folder.x + folder.width + 4)
     assert.ok(await newSession.evaluate(el => {
       const rect = el.getBoundingClientRect()
       return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
     }))
     assert.ok(await directory.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
+    assert.ok(await agent.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
     if (width === 360) {
       assert.ok(await branch.evaluate(el => el.lastElementChild.scrollWidth > el.lastElementChild.clientWidth))
       await branch.click()
@@ -134,6 +138,18 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await page.getByText('Working directory copied', { exact: true }).waitFor()
   if (engine === chromium) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), alpha)
   await layout(1360)
+  // 原生队列与信息栏都紧接下方控件，检查两者共同出现时的边界和点击。
+  await editor.fill('Queued message')
+  await button('Queue message').click()
+  const remove = button('Remove queued message')
+  await remove.waitFor()
+  const queued = await remove.boundingBox()
+  assert.ok(queued.y + queued.height <= (await bar.boundingBox()).y)
+  if (process.env.SCREENSHOTS) {
+    await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue.png') })
+  }
+  await remove.click()
+  await page.locator('[data-queue-dock]').waitFor({ state: 'hidden' })
   async function returnToFirst() {
     await reveal('Alpha')
     await tree.locator('[data-row-key="session:' + first + '"]').click()

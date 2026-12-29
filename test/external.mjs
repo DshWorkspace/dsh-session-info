@@ -19,7 +19,10 @@ function history(root, cwd) {
     status: { type: 'notLoaded' }, source: 'cli', preview: 'Check branch', createdAt: 1, updatedAt: 2 }
   const turn = { id: 'one', status: 'completed', items: [
     { id: 'prompt', type: 'userMessage', content: [{ type: 'text', text: thread.preview }] },
-    { id: 'reply', type: 'agentMessage', text: 'Codex answer' },
+    { id: 'reply', type: 'agentMessage', text: [
+      '下面是各项目的检查结果。', '', '| 项目 | 工作目录 | 说明 |', '| --- | --- | --- |',
+      ...Array.from({ length: 45 }, (_, i) => `| 示例项目 ${i} | /workspace/checkout | 已核对当前分支和未提交的文件变更。 |`),
+    ].join('\n') },
   ] }
   const page = (...data) => ({ data, nextCursor: null })
   return (method, params) => {
@@ -30,10 +33,35 @@ function history(root, cwd) {
         assert.equal(params.threadId, thread.id)
         return { thread: { ...thread, ...(params.includeTurns && { turns: [turn] }) } }
       case 'thread/turns/list': return page(turn)
+      case 'permissionProfile/list': return page({ id: ':danger-full-access', allowed: true })
       case 'thread/loaded/list': case 'thread/queue/list': case 'model/list': return page()
       default: throw new Error('Unsupported fixture method: ' + method)
     }
   }
+}
+
+/** 让长回复的表格滚到停靠栏下方。改变表格颜色后，只有露在栏外的区域应当变色。 */
+async function checkScroll(page, colorScheme) {
+  await page.emulateMedia({ colorScheme })
+  await page.waitForFunction(dark => document.body.hasAttribute('data-ds-dark-theme') === dark, colorScheme === 'dark')
+  const bar = page.locator('[data-session-info]:visible')
+  const row = page.locator('[data-conversation-scroll] tbody tr').nth(20)
+  await row.evaluate(node => {
+    const center = el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2
+    const scroll = node.closest('[data-conversation-scroll]')
+    scroll.scrollTop += center(node) - center(scroll.querySelector('[data-session-info]'))
+  })
+  const { x, y, width, height } = await bar.boundingBox()
+  const target = await row.boundingBox()
+  assert.ok(target.y < y + height / 2 && target.y + target.height > y + height / 2)
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: resolve('.runtime', `scroll-${colorScheme}.png`) })
+  const shot = top => page.screenshot({ clip: { x: x + 16, y: top + 3, width: width - 32, height: height - 6 } })
+  const inside = await shot(y)
+  const outside = await shot(y - 80)
+  const style = await page.addStyleTag({ content: '[data-conversation-scroll] td { background: magenta !important }' })
+  assert.ok(!outside.equals(await shot(y - 80)), '对照区域应显示表格的颜色变化')
+  assert.ok(inside.equals(await shot(y)), '滚动时下方消息不应透过信息栏')
+  await style.evaluate(node => node.remove())
 }
 
 test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建', { timeout: 90000 }, async t => {
@@ -125,6 +153,8 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
 
   await page.goto(new URL('/?mode=aggregate', host.url).href)
   await checkCodex('codex:sample')
+  await checkScroll(page, 'light')
+  await checkScroll(page, 'dark')
   assert.deepEqual(await page.evaluate(() => window.__DSH_CODEX_WEB_MODE__.harnessDefault), harnessDefault)
   const tree = page.getByRole('tree')
   // 让旧会话的查询滞留到新会话已显示分支，避免仅验证顺序返回的情况。
