@@ -1,0 +1,90 @@
+[data-session-layout] {
+  container-type: inline-size;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+[data-session-layout-controls] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+[data-session-zone] {
+  padding-block: 12px 4px;
+}
+
+[data-session-zone] > h4 {
+  margin: 0;
+  font: inherit;
+  color: var(--dsw-alias-label-secondary);
+}
+
+[data-session-zone] > span {
+  display: block;
+  padding: 8px;
+  color: var(--dsw-alias-label-tertiary);
+  text-align: center;
+}
+
+[data-session-item] {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+[data-session-item] [data-session-item-label] {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+[data-session-item-label] > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[data-session-item-label] > svg {
+  flex: none;
+}
+
+[data-session-item] [data-session-handle],
+[data-session-item] [data-session-options] {
+  padding-inline: 6px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+[data-session-item] [data-session-handle] {
+  cursor: grab;
+  touch-action: none;
+}
+
+[data-session-item][data-session-dragging] {
+  opacity: 0.55;
+}
+
+[data-session-item][data-session-drop] {
+  box-shadow: inset 0 2px var(--dsw-alias-state-business-primary);
+}
+
+[data-session-zone][data-session-drop] {
+  box-shadow: inset 0 -2px var(--dsw-alias-state-business-primary);
+}
+
+/* 对话框或手机宽度不足时，显示方式仍可在同一行菜单查看和调整。 */
+@container (width < 410px) {
+  [data-session-options] > span {
+    display: none;
+  }
+  [data-session-item] {
+    gap: 4px;
+  }
+}

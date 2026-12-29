@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
+
+/** 测试扩展仅通过宿主提供的 dshSessionBar 注册服务访问当前会话。 */
+export async function checkPlugin(page, sessionId, cwd) {
+  const bar = page.locator('[data-session-info]:visible')
+  const info = bar.locator('[data-info="session-info-fixture/count"]')
+  const action = bar.locator('[data-info="session-info-fixture/open"]')
+  const dialog = page.getByRole('dialog', { name: 'Customize session bar' })
+  const close = () => dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  const inspect = () => page.evaluate(() => window.sessionBarFixture.listeners())
+  assert.equal(await inspect(), 0)
+  assert.equal(await page.evaluate(() => window.sessionBarFixture.duplicateRejected), true)
+  const customize = async () => {
+    await bar.locator('[data-info=more]').click()
+    await page.getByRole('menuitem', { name: 'Customize session bar', exact: true }).click()
+  }
+  await customize()
+  for (const name of ['Fixture count', 'Fixture action']) {
+    await dialog.getByRole('switch', { name, checked: false }).click()
+    await dialog.getByRole('switch', { name, checked: true }).waitFor()
+  }
+  if (process.env.SCREENSHOTS) await dialog.screenshot({ path: resolve('.runtime/settings.png') })
+  await close()
+  await info.getByText('Cases 1', { exact: true }).waitFor()
+  assert.equal(await inspect(), 1)
+  await page.evaluate(() => window.sessionBarFixture.update(0))
+  await info.waitFor({ state: 'hidden' })
+  await page.evaluate(() => window.sessionBarFixture.update(3))
+  await info.getByText('Cases 3', { exact: true }).waitFor()
+  if (process.env.SCREENSHOTS) await bar.screenshot({ path: resolve('.runtime/plugin.png') })
+  await page.setViewportSize({ width: 320, height: 720 })
+  await action.waitFor({ state: 'hidden' })
+  assert.ok(await bar.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await bar.locator('[data-info=more]').click()
+  await page.getByRole('menuitem', { name: 'Fixture action', exact: true }).click()
+  const calls = await page.evaluate(() => window.sessionBarFixture.calls)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], { sessionId, sourceId: 'dsh', cwd, workspaceId: calls[0].workspaceId, execHostId: undefined })
+  assert.ok(calls[0].workspaceId)
+  await page.setViewportSize({ width: 1360, height: 800 })
+  await action.waitFor()
+  // 用 DSH 原生开关卸载再启用整个扩展，之前排好的状态与操作都应自动恢复。
+  await page.getByRole('button', { name: 'Plugins', exact: true }).click()
+  await page.locator('[data-plugin-package="session-info-fixture"]').getByRole('button').click()
+  const enabled = page.getByRole('switch', { name: 'Enable session-info-fixture', exact: true })
+  await enabled.click()
+  await page.waitForFunction(() => !window.sessionBarFixture)
+  await enabled.click()
+  await page.waitForFunction(() => window.sessionBarFixture?.duplicateRejected)
+  await page.locator('[data-row-key="session:' + sessionId + '"]').click()
+  await info.getByText('Cases 1', { exact: true }).waitFor()
+  await action.waitFor()
+  await customize()
+  await dialog.getByRole('button', { name: 'Reset to default' }).click()
+  await dialog.getByRole('switch', { name: 'Fixture count', checked: false }).waitFor()
+  await close()
+  await action.waitFor({ state: 'hidden' })
+  assert.equal(await inspect(), 0)
+}

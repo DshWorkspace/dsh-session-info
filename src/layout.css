@@ -39,31 +39,40 @@
   color: var(--dsw-alias-label-primary);
 }
 
-[data-session-info] > [data-info="newSession"] {
+[data-session-info] > [data-icon-only] {
   flex: none;
   width: 28px;
   padding: 0;
 }
 
-/* 长分支先收窄，常见项目名和短来源在手机上仍可完整阅读。 */
-[data-session-info] > [data-info="directory"]:not(:only-child) {
-  flex: none;
-  max-width: 50%;
+[data-session-info] > [data-right-start] {
+  margin-inline-start: auto;
 }
 
-[data-session-info] > [data-info="agent"]:not(:last-child) {
-  flex: none;
+[data-session-info] > [data-info="running"] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+/* 空间有限时，先让分支和较长的动态文本让出位置。 */
+[data-session-info] > [data-info]:not([data-icon-only]) {
+  min-width: 54px;
+}
+
+[data-session-info] > [data-info="directory"]:not([data-icon-only]) {
+  flex-shrink: 0.35;
+  min-width: min(54px, 50%);
+  max-width: 52%;
+}
+
+[data-session-info] > [data-info="agent"]:not([data-icon-only]) {
+  flex-shrink: 0.6;
   max-width: 31%;
 }
 
 @container (width < 420px) {
-  [data-session-info] > [data-info]:not([data-info="newSession"]) {
+  [data-session-info] > [data-info]:not([data-icon-only]) {
     gap: 3px;
     padding-inline: 2px;
-  }
-
-  [data-session-info]:has([data-info="newSession"]) > [data-info="directory"]:not(:only-child) {
-    max-width: calc(50% - 14px);
   }
 }
 
@@ -79,13 +88,21 @@
   white-space: nowrap;
 }
 
-[data-session-info-setting] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 16px 0;
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  font-weight: 500;
+.session-info-action {
+  display: block;
+  max-width: min(72vw, 380px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+[role="dialog"].session-info-dialog {
+  width: min(540px, 100%);
+  max-height: 100%;
+}
+
+.session-info-dialog .session-info-dialog-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }

@@ -9,7 +9,7 @@ function starter(ctx, id, aggregate) {
 }
 
 /** 只按当前会话的绑定和页面入口确定来源。聚合页面的默认 Agent 只影响草稿。 */
-export function sessionSource(ctx, sessionId) {
+export function sessionIdentity(ctx, sessionId) {
   const { mode, standalone } = globalThis.__DSH_CODEX_WEB_MODE__ ?? {}
   const acp = ctx.sessions.acpSession?.(sessionId)?.source
   const aggregate = mode === 'aggregate'
@@ -21,9 +21,16 @@ export function sessionSource(ctx, sessionId) {
   const scopeId = acp ? 'acp:' + sessionId
     : mode === 'codex' && !standalone ? 'codex:' + sessionId : sessionId
 
+  return { id, name, scopeId }
+}
+
+/** 只有实际打开的会话需要挂接来源图标和新建操作。 */
+export function sessionSource(ctx, sessionId) {
+  const { id, name, scopeId } = sessionIdentity(ctx, sessionId)
+  const aggregate = globalThis.__DSH_CODEX_WEB_MODE__?.mode === 'aggregate'
   // 聚合页的侧栏标志代表整个页面，各会话的图标由来源菜单分别注册。
   const mark = aggregate
     ? ctx.slots.entriesOfSlot('contextMenu.icon').find(entry => entry.options.key === 'harness.session.source.' + id)
     : ctx.slots.entriesOfSlot('sidebar.brand.mark')[0]
-  return { name, scopeId, Icon: mark?.component, iconProps: mark?.inject?.(), start: starter(ctx, id, aggregate) }
+  return { id, name, scopeId, Icon: mark?.component, iconProps: mark?.inject?.(), start: starter(ctx, id, aggregate) }
 }

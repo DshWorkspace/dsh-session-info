@@ -3,10 +3,12 @@ import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { basename, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { chromium, firefox } from 'playwright-core'
 import { openHost } from './host.mjs'
+import { checkCustomize } from './customize.mjs'
+import { checkPlugin } from './plugin.mjs'
 
 /** 用两个别名工作区确认信息栏读取实际会话目录，避免和侧栏标题混淆。 */
 async function seed(home, paths) {
@@ -49,7 +51,8 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await once(model, 'listening')
   await seed(home, { Alpha: alpha, Beta: beta })
   git('init', '-q', '-b', 'main')
-  host = await openHost(home, { env: { DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + model.address().port } })
+  host = await openHost(home, { plugins: { 'session-info-fixture': resolve('test/extension') },
+    env: { DEEPSEEK_BASE_URL: 'http://127.0.0.1:' + model.address().port } })
   const engine = process.env.FIREFOX_BIN ? firefox : chromium
   browser = await engine.launch({ executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN })
   page = await browser.newPage({ viewport: { width: 1360, height: 880 }, locale: 'en-US', reducedMotion: 'reduce',
@@ -87,7 +90,8 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     const count = lookups.length
     await button('Send message').click()
     await button('Stop generating').waitFor()
-    await directory.getByText(basename(cwd), { exact: true }).waitFor()
+    await directory.getByText(title, { exact: true }).waitFor()
+    assert.ok((await directory.getAttribute('aria-label')).endsWith(cwd))
     assert.equal(await agent.innerText(), 'DeepSeek')
     assert.equal(await agent.locator('svg').count(), 1)
     const id = await active.getAttribute('data-conversation-session')
@@ -114,9 +118,9 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     assert.ok(await directory.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
     assert.ok(await agent.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
     if (width === 360) {
-      assert.ok(await branch.evaluate(el => el.lastElementChild.scrollWidth > el.lastElementChild.clientWidth))
-      await branch.click()
-      await page.getByRole('tooltip').getByText('topic/check-layout-with-a-long-branch-name').waitFor()
+      assert.equal(await branch.count(), 0)
+      await button('More session actions').click()
+      await page.getByText(/Git branch .*topic\/check-layout-with-a-long-branch-name/).waitFor()
       await page.keyboard.press('Escape')
     }
     if (process.env.SCREENSHOTS) {
@@ -140,6 +144,8 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await page.getByText('Working directory copied', { exact: true }).waitFor()
   if (engine === chromium) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), alpha)
   await layout(1360)
+  await checkCustomize(page)
+  await checkPlugin(page, first, alpha)
   // 原生队列与信息栏都紧接下方控件，检查两者共同出现时的边界和点击。
   await editor.fill('Queued message')
   await button('Queue message').click()
@@ -165,7 +171,24 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   assert.notEqual(await active.getAttribute('data-conversation-session'), first)
   assert.equal((await editor.innerText()).trim(), '')
   assert.equal(await bar.count(), 0)
-  await returnToFirst()
+  // 同目录另一会话在后台运行。只统计其他会话，打开列表不会替用户切换。
+  await editor.fill('Parallel Alpha')
+  await button('Send message').click()
+  await button('Stop generating').waitFor()
+  const parallel = await active.getAttribute('data-conversation-session')
+  const other = bar.locator('[data-info=running]')
+  await other.getByText('Running here: 1').waitFor()
+  await other.click()
+  await page.locator('[data-session-row="' + first + '"]').waitFor()
+  assert.equal(await page.locator('[data-session-row]').count(), 1)
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: resolve('.runtime/running.png') })
+  await page.keyboard.press('Escape')
+  await button('Stop generating').click()
+  await button('Stop generating').waitFor({ state: 'hidden' })
+  await other.click()
+  await page.locator('[data-session-row="' + first + '"]').getByRole('menuitem').first().click()
+  await active.and(page.locator('[data-conversation-session="' + first + '"]')).waitFor()
+  await other.waitFor({ state: 'hidden' })
   await branch.getByText('main', { exact: true }).waitFor()
   assert.equal(await editor.innerText(), 'Draft for Alpha')
   // 走 Lexical 键盘处理，清空已恢复的草稿后主按钮才回到停止操作。
@@ -186,7 +209,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     route.fulfill({ json: { cwd: beta, branch: 'wrong-checkout' } }), { times: 1 })
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await branch.waitFor({ state: 'hidden' })
-  assert.equal(await directory.innerText(), basename(alpha))
+  assert.equal(await directory.innerText(), 'Alpha')
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await branch.getByText('second', { exact: true }).waitFor()
   const second = await start('Beta', beta)
@@ -197,7 +220,21 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   assert.equal(await branch.count(), 0)
   await returnToFirst()
   await branch.getByText('second', { exact: true }).waitFor()
-  assert.equal(await directory.innerText(), basename(alpha))
+  assert.equal(await directory.innerText(), 'Alpha')
+
+  await editor.fill('See also ')
+  await button('More session actions').click()
+  await page.getByRole('menuitem', { name: /Project sessions/ }).click()
+  const peer = page.locator('[data-session-row="' + parallel + '"]')
+  await peer.waitFor()
+  if (process.env.SCREENSHOTS) await page.screenshot({ path: resolve('.runtime/list.png') })
+  assert.equal(await page.locator('[data-session-row="' + second + '"]').count(), 0)
+  await peer.getByRole('menuitem', { name: /^Reference / }).click()
+  await editor.getByText('Parallel Alpha').first().waitFor()
+  assert.match(await editor.innerText(), /See also/)
+  assert.equal(await active.getAttribute('data-conversation-session'), first)
+  await editor.press('Control+a')
+  await editor.press('Backspace')
 
   async function settings() {
     await button('Plugins').click()
@@ -218,17 +255,19 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   assert.equal(await branch.count(), 0)
   assert.equal(lookups.length, reads)
   await settings()
-  await toggle('Working directory', false)
+  await toggle('Project name', false)
   await returnToFirst()
   await newSession.waitFor()
   assert.equal(await directory.count(), 0)
   await settings()
   await toggle('New session button', false)
+  await toggle('Project sessions', false)
+  await toggle('Previous session', false)
   await returnToFirst()
   await editor.fill('Keep this draft')
   assert.equal(await bar.count(), 0)
   await settings()
-  await toggle('Working directory', true)
+  await toggle('Project name', true)
   await toggle('Agent source', true)
   await toggle('Git branch', true)
   await returnToFirst()

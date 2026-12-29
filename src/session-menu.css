@@ -1,0 +1,39 @@
+/* 主操作与 @ 是两个并列的原生菜单按钮，避免把交互控件嵌入另一个按钮。 */
+.session-info-menu[data-menu-material] {
+  width: min(360px, 100vw - 24px);
+}
+
+.session-info-row {
+  display: flex;
+  align-items: center;
+}
+
+.session-info-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-info-row [aria-current="page"] {
+  cursor: default;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.session-info-title,
+.session-info-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-info-detail {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.session-info-mention {
+  display: flex;
+  width: 32px;
+  justify-content: center;
+}

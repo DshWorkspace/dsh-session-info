@@ -1,140 +1,104 @@
 import { conversationPhase } from '@deepseek-ai/dsh-client-ui-conversation'
 import {
-  Button, FishLogo, IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconFolderOpenRegular,
-  IconNewChatOutlineRegular, IconWarningOutlineRegular, Toast, Tooltip, writeClipboard,
+  FishLogo, IconAgentPresetOutlineRegular, IconBranchOutlineRegular, IconChevronLeftOutlineRegular,
+  IconFlatListOutlineRegular, IconFolderOpenRegular, IconNewChatOutlineRegular, IconUsersOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { pathPartsOf, resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
-import { useEffect, useRef, useState } from 'react'
+import { resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import { useSyncExternalStore } from 'react'
 import { fields } from './fields.js'
 import { sessionSource } from './source.js'
-import { labels, Settings } from './settings.jsx'
+import { labels, Settings, settingsCss } from './settings.jsx'
+import { createRegistry } from './registry.js'
+import { Bar, barLabels, protectIcon } from './bar.jsx'
+import { createNavigation } from './navigation.js'
+import { menuCss, menuLabels } from './session-menu.jsx'
 import css from './layout.css'
 
 const name = 'dsh-session-info'
 const dock = 'conversation.input.dock'
 
-/** 每次挂载绑定一个会话和目录。切换分支后的刷新只保留最后一次请求。 */
-function Branch({ scopeId, cwd, running }) {
-  const [branch, setBranch] = useState()
-  const refresh = useRef()
-  useEffect(() => {
-    let controller
-    async function read() {
-      controller?.abort()
-      controller = new AbortController()
-      const { signal } = controller
-      const query = new URLSearchParams({ sessionId: scopeId })
-      try {
-        const response = await fetch('api/session-info/branch?' + query, { signal })
-        const result = response.ok ? await response.json() : null
-        if (!signal.aborted) setBranch(result?.cwd === cwd ? result.branch : undefined)
-      } catch {
-        if (!signal.aborted) setBranch(undefined)
+function builtins(t) {
+  const item = (id, Icon, defaultArea, defaultIconOnly = false) => ({
+    id, Icon, label: () => t(id), defaultArea, defaultIconOnly,
+  })
+  return [
+    item('directory', IconFolderOpenRegular, 'left'),
+    item('newSession', IconNewChatOutlineRegular, 'left', true),
+    item('agent', IconAgentPresetOutlineRegular, 'left'),
+    item('branch', IconBranchOutlineRegular, 'left'),
+    { ...item('running', IconUsersOutlineRegular, 'right'), conditional: true },
+    item('previous', IconChevronLeftOutlineRegular, 'more', true),
+    item('project', IconFlatListOutlineRegular, 'more', true),
+  ]
+}
+
+/** 读取实时配置而非设置表单的编辑状态，未定制的一端继续跟随旧版开关。 */
+function layoutSource(config) {
+  const keys = [...fields, 'desktop', 'mobile']
+  let snapshot
+  return {
+    getSnapshot() {
+      if (!snapshot || keys.some(key => config[key].get() !== snapshot[key])) {
+        snapshot = Object.fromEntries(keys.map(key => [key, config[key].get()]))
       }
-    }
-    refresh.current = read
-    void read()
-    window.addEventListener('focus', read)
-    return () => {
-      controller?.abort()
-      window.removeEventListener('focus', read)
-    }
-  }, [scopeId, cwd])
-
-  const wasRunning = useRef(running)
-  useEffect(() => {
-    if (wasRunning.current && !running) void refresh.current()
-    wasRunning.current = running
-  }, [running])
-  return branch ? <Detail field="branch" text={branch} icon={<IconBranchOutlineRegular size={16} />} /> : null
-}
-
-function Detail({ field, icon, text }) {
-  return <Tooltip label={text} portal side="top" onlyWhenClipped openOnClick>
-    <span data-info={field}>
-      <span aria-hidden="true">{icon}</span>
-      <span dir="auto">{text}</span>
-    </span>
-  </Tooltip>
-}
-
-/** 复制原始路径。标签只显示末级目录，不能拿它作为剪贴板内容。 */
-function Directory({ cwd, t }) {
-  const [notice, setNotice] = useState()
-  async function copy() {
-    const ok = await writeClipboard(cwd)
-    setNotice({ ok })
+      return snapshot
+    },
+    subscribe(listener) {
+      const stops = keys.map(key => config[key].subscribe(listener))
+      return () => stops.forEach(stop => stop())
+    },
   }
-  return <>
-    <Tooltip label={cwd} side="top" portal>
-      <Button size="sm" data-info="directory" aria-label={t('copy') + ' ' + cwd}
-        icon={<IconFolderOpenRegular size={16} />} onClick={copy}>
-        <span dir="auto">{pathPartsOf(cwd).name}</span>
-      </Button>
-    </Tooltip>
-    {notice && <Toast text={t(notice.ok ? 'copied' : 'copyFailed')} holdMs={1200}
-      tone={notice.ok ? 'success' : undefined} icon={<IconWarningOutlineRegular size={16} />} onDone={() => setNotice()} />}
-  </>
 }
 
-function NewSession({ workspace, source, t, useWorkspaceAccess }) {
-  const allowed = useWorkspaceAccess(workspace.workspaceId, 'session/create')
-  if (!allowed) return null
-  const label = t('create', { workspace: workspace.title, agent: source.name })
-  return <Tooltip label={label} side="top" portal>
-    <Button size="sm" data-info="newSession" aria-label={label} onClick={() => source.start(workspace.workspaceId)}>
-      <IconNewChatOutlineRegular size={16} />
-    </Button>
-  </Tooltip>
-}
-
-function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useDirectory, useAgent,
-  useBranch, useNewSession, useWorkspaces, useWorkspaceAccess }) {
+function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useWorkspaces,
+  useWorkspaceAccess, useMobile, usePreferences, useItems, ctx, form, navigation }) {
   const phase = useConversation(view => conversationPhase(session, view))
   const host = useProjection('workingDirectoryHost')
   const projected = useProjection('workingDirectory')
   const cwd = host?.cwd ?? resolveWorkingDirectory(projected, session.cwd)
-  const directory = useDirectory(value => value) && cwd
-  const create = useNewSession(value => value) && source.start
   // 工作目录可能是临时检出，分栏也可能指向不同项目。只认当前输入框的会话归属。
-  const workspace = useWorkspaces(state => create && state.items.find(item => item.sessionIds.includes(sessionId)))
-  const agent = useAgent(value => value) && source.name
-  const branch = useBranch(value => value) && !host && cwd && source.scopeId
-  if (phase === 'blank' || session.removed || !(directory || workspace || agent || branch)) return null
-  const Icon = source.Icon ?? (agent === 'DeepSeek' ? FishLogo : IconAgentPresetOutlineRegular)
-  return <div data-session-info="" key={JSON.stringify([source.scopeId, cwd])}>
-    {directory && <Directory cwd={cwd} t={t} />}
-    {workspace && <NewSession {...{ workspace, source, t, useWorkspaceAccess }} />}
-    {agent && <Detail field="agent" text={agent} icon={<Icon size={16} {...source.iconProps} />} />}
-    {branch && <Branch scopeId={source.scopeId} cwd={cwd} running={session.running} />}
-  </div>
+  const workspace = useWorkspaces(state => state.items.find(item => item.sessionIds.includes(sessionId)))
+  const create = useWorkspaceAccess(workspace?.workspaceId, workspace ? 'session/create' : undefined)
+  const mobile = useMobile()
+  const preferences = usePreferences(value => value)
+  const items = useItems(value => value)
+  if (phase === 'blank' || session.removed) return null
+  const AgentIcon = source.Icon ?? (source.id === 'dsh' ? FishLogo : IconAgentPresetOutlineRegular)
+  return <Bar key={JSON.stringify([sessionId, workspace?.workspaceId, source.id, cwd, host?.id])}
+    {...{ ctx, sessionId, source, AgentIcon, workspace, create, t, cwd, items, mobile, preferences, form, navigation }}
+    execHostId={host?.id} running={session.running} />
 }
 
-export const inject = ['slots', 'sessions', 'locale', 'uiWorkspace']
+export const inject = ['slots', 'sessions', 'locale', 'uiWorkspace', 'workspaces', 'uiResponsive', 'uiSession',
+  'uiSession.sessionStatus', 'layout', 'conversation', 'remote', 'remoteAccess', 'configForms']
 
-/** 与 DSH 队列、目标和待办共用输入框上方的列表插槽，不替换输入框。 */
+/** 与队列、目标、待办共用 DSH 插槽。扩展只注册一次，所有输入框和设置页共享同一份清单。 */
 export function apply(ctx, config) {
-  ctx.effect(() => ctx.locale.register(name, labels))
+  const dictionaries = {}
+  for (const lang of Object.keys(labels)) {
+    dictionaries[lang] = { ...labels[lang], ...barLabels[lang], ...menuLabels[lang] }
+  }
+  ctx.effect(() => ctx.locale.register(name, dictionaries))
   ctx.effect(() => {
     const style = document.createElement('style')
-    style.textContent = css
+    style.textContent = [css, settingsCss, menuCss].join('\n')
     document.head.append(style)
     return () => style.remove()
   })
-  const hooks = Object.fromEntries(fields.map(key => [key, {
-    getSnapshot: () => config[key].get() ?? true,
-    subscribe: listener => config[key].subscribe(listener),
-  }]))
+  const registry = createRegistry(builtins(ctx.locale.bind(name)), protectIcon)
+  ctx.provide('dshSessionBar', { register: registry.register })
+  const navigation = createNavigation(ctx)
+  const form = ctx.configForms.get(name)
+  const hooks = { preferences: layoutSource(config), items: registry }
   ctx.slots.inject(dock, () => ctx.slots.register({
     name: dock, id: name, order: 40, locale: name,
-    inject: sessionId => ({ source: sessionSource(ctx, sessionId), hooks }),
+    inject: sessionId => ({ ctx, source: sessionSource(ctx, sessionId), form, navigation, hooks }),
   }, SessionInfo))
-  ctx.inject(['configForms'], scope => {
-    const form = scope.configForms.get(name)
-    const slot = 'plugins.bundle.config'
-    scope.slots.inject(slot, () => scope.slots.register({
-      name: slot, key: name, locale: name,
-      inject: () => ({ hooks: { preferences: form }, change: (key, value) => form.set(key, value) }),
-    }, Settings))
-  })
+
+  const slot = 'plugins.bundle.config'
+  ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, key: name, locale: name },
+    function PluginSettings({ t, useMobile }) {
+      const items = useSyncExternalStore(registry.subscribe, registry.getSnapshot)
+      return <Settings t={t} form={form} items={items} mobile={useMobile()} />
+    }))
 }

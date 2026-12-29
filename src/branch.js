@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { isAbsolute } from 'node:path'
 import { promisify } from 'node:util'
+import { sessionDirectory } from './directory.js'
 
 const exec = promisify(execFile)
 
@@ -25,14 +25,9 @@ async function currentBranch(cwd, signal) {
 
 async function branchInfo(ctx, request) {
   const id = new URL(request.url).searchParams.get('sessionId')
-  // Codex 网页草稿允许在标识后附带浏览器选择的路径，只为正式会话查询。
-  if (!id || /^(?:codex:)?web-new-/i.test(id)) return null
-  const scope = await ctx.typert.lookups.get('workspaceFileScope')?.resolve(id)
-  // 旧版 DSH 提供 workspaceRoot。新版必须能唯一确认执行目录属于本机。
-  const roots = scope?.roots
-  const cwd = roots === undefined ? scope?.workspaceRoot
-    : roots.length === 1 && roots[0].host.kind === 'local' && roots[0].rootDir
-  if (!cwd || !isAbsolute(cwd)) return null
+  const directory = await sessionDirectory(ctx, id)
+  if (!directory || directory.execHostId) return null
+  const { cwd } = directory
   const branch = await currentBranch(cwd, request.signal)
   return branch ? { cwd, branch } : null
 }

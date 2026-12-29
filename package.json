@@ -13,7 +13,7 @@
     "./locale/*.json": "./locale/*.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["assets/session-info.svg", "cordis.patch.yml", "dist/client.js", "src/host.js", "src/branch.js", "src/fields.js", "locale/", "manual/"],
+  "files": ["assets/session-info.svg", "cordis.patch.yml", "dist/client.js", "src/host.js", "src/branch.js", "src/directory.js", "src/fields.js", "locale/", "manual/"],
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
