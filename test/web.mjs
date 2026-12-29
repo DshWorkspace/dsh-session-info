@@ -174,6 +174,11 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await checkPopupLayout()
   await checkCustomize(page)
   await checkPlugin(page, first, alpha)
+  const barSurface = () => bar.evaluate(el => {
+    const { backgroundColor, backgroundImage, boxShadow } = getComputedStyle(el)
+    return { backgroundColor, backgroundImage, boxShadow }
+  })
+  const lightSurface = await barSurface()
   // 原生队列与信息栏都紧接下方控件，检查两者共同出现时的边界和点击。
   await editor.fill('Queued message')
   await button('Queue message').click()
@@ -192,6 +197,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     }))
   }
   await checkJoined()
+  assert.deepEqual(await barSurface(), lightSurface, '队列出现时信息栏保留自己的底色和边线')
   await checkPopupLayout()
   if (process.env.SCREENSHOTS) {
     await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue.png') })
@@ -203,6 +209,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.locator('body[data-ds-dark-theme]').waitFor()
   await checkJoined()
+  const darkSurface = await barSurface()
   if (process.env.SCREENSHOTS) {
     await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue-dark.png') })
   }
@@ -213,6 +220,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await header.waitFor({ state: 'detached' })
   await remove.click()
   await page.locator('[data-queue-dock]').waitFor({ state: 'hidden' })
+  assert.deepEqual(await barSurface(), darkSurface, '深色模式下清空队列不应改变信息栏底色和边线')
   assert.ok(await bar.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius) > 0))
   await page.emulateMedia({ colorScheme: 'light' })
   async function returnToFirst() {
