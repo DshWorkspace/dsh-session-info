@@ -153,11 +153,39 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await remove.waitFor()
   const queued = await remove.boundingBox()
   assert.ok(queued.y + queued.height <= (await bar.boundingBox()).y)
+  const queuePanel = page.locator('[data-queue-dock] > div')
+  async function checkJoined() {
+    const [panel, line] = await Promise.all([queuePanel.boundingBox(), bar.boundingBox()])
+    assert.ok(Math.abs(panel.x - line.x) < 1 && Math.abs(panel.width - line.width) < 1)
+    assert.ok(Math.abs(panel.y + panel.height - line.y) < 1, JSON.stringify({ panel, line }))
+    assert.ok(await bar.evaluate(el => {
+      const style = getComputedStyle(el)
+      return style.borderTopLeftRadius === '0px' && style.borderTopRightRadius === '0px'
+    }))
+  }
+  await checkJoined()
   if (process.env.SCREENSHOTS) {
     await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue.png') })
   }
+  await editor.fill('Another queued message')
+  await button('Queue message').click()
+  const header = queuePanel.locator('button[aria-expanded]')
+  await header.waitFor()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.locator('body[data-ds-dark-theme]').waitFor()
+  await checkJoined()
+  if (process.env.SCREENSHOTS) {
+    await page.locator('[data-composer-seat]:visible').screenshot({ path: resolve('.runtime', 'queue-dark.png') })
+  }
+  await header.click()
+  await checkJoined()
+  if (await header.getAttribute('aria-expanded') === 'false') await header.click()
+  await remove.first().click()
+  await header.waitFor({ state: 'detached' })
   await remove.click()
   await page.locator('[data-queue-dock]').waitFor({ state: 'hidden' })
+  assert.ok(await bar.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius) > 0))
+  await page.emulateMedia({ colorScheme: 'light' })
   async function returnToFirst() {
     await reveal('Alpha')
     await tree.locator('[data-row-key="session:' + first + '"]').click()
