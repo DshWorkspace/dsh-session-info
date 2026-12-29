@@ -94,3 +94,21 @@ test('窄栏优先保留目录、新会话和活跃提醒，展开后还原两�
   assert.deepEqual(wide.right, items.slice(3, 5))
   assert.deepEqual(wide.more, [items[5]])
 })
+
+test('紧凑布局保留当前会话入口，空间被并发提醒占用时仍能从更多打开', () => {
+  const items = [
+    { id: 'directory', area: 'left' }, { id: 'newSession', area: 'left', iconOnly: true },
+    { id: 'agent', area: 'left' }, { id: 'branch', area: 'left' },
+    { id: 'currentSession', area: 'right', iconOnly: true },
+  ]
+  for (const width of [280, 310, 320]) {
+    const fit = fitItems(items, width)
+    assert.deepEqual(fit.left, items.slice(0, 3))
+    assert.deepEqual(fit.right, [items[4]])
+    assert.deepEqual(fit.more, [items[3]])
+  }
+  const running = { id: 'running', area: 'right', active: true }
+  const fit = fitItems([...items, running], 260)
+  assert.deepEqual(fit.right, [running])
+  assert.ok(fit.more.includes(items[4]))
+})

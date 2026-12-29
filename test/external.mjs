@@ -87,7 +87,7 @@ async function checkMobileCopies(page, errors) {
   })
 }
 
-test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建，手机复制原始 ID', { timeout: 90000 }, async t => {
+test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在所属工作区沿用来源新建，会话菜单和手机快捷操作复制原始 ID', { timeout: 90000 }, async t => {
   process.env.TMPDIR = resolve('.runtime')
   await mkdir(process.env.TMPDIR, { recursive: true })
   const home = await mkdtemp(join(process.env.TMPDIR, 'external-'))
@@ -119,12 +119,13 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   // 侧栏新建默认选中 DeepSeek 并要求确认，信息栏应直接沿用当前会话来源。
   const harnessDefault = { sourceId: 'dsh', skipPicker: false }
   await writeFile(join(agents, 'web-harness-default.json'), JSON.stringify({ harnessDefault }))
-  const plugins = process.env.DSH_TAB_DIR ? { 'dsh-tab': resolve(process.env.DSH_TAB_DIR) } : {}
+  const plugins = { 'session-info-fixture': resolve('test/extension') }
+  if (process.env.DSH_TAB_DIR) plugins['dsh-tab'] = resolve(process.env.DSH_TAB_DIR)
   host = await openHost(home, { plugins, links: { 'dsh-for-codex': codex }, env: {
     DSH_CODEX_CACHE_DIR: agents, DSH_CODEX_SOCKET: rpc.socketPath,
   } })
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_BIN })
-  const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce' })
+  const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce', permissions: ['clipboard-read', 'clipboard-write'] })
   page.setDefaultTimeout(10000)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -149,6 +150,13 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   const locationMode = () => new URL(page.url()).searchParams.get('mode')
   const checkAcp = () => check('fixture:existing', home, agent.name, 'main')
   const checkCodex = id => check(id, cwd, 'Codex', 'topic/checkout')
+
+  // 通过信息栏打开完整的侧栏菜单，切换来源后必须使用新绑定的会话。
+  async function checkSessionMenu(id) {
+    await page.locator('[data-session-info]:visible [data-info=currentSession]').click()
+    await page.getByRole('menuitem', { name: 'Copy Session ID', exact: true }).click()
+    await page.waitForFunction(async expected => await navigator.clipboard.readText() === expected, id)
+  }
 
   async function newSession(source, aggregate) {
     await page.locator('[data-session-info]:visible [data-info="newSession"]').click()
@@ -182,6 +190,13 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   await checkScroll(page, 'light')
   await checkScroll(page, 'dark')
   await checkMobileCopies(page, errors)
+  await checkSessionMenu('sample')
+  // 由另一个菜单插件接收真实工作区目标。当前会话在 checkout 中执行，项目根目录仍是 home。
+  await page.locator('[data-session-info]:visible [data-info=directory]').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Fixture workspace', exact: true }).click()
+  const workspace = await page.evaluate(() => window.sessionBarFixture.workspace)
+  assert.equal(workspace.path, home)
+  assert.equal(workspace.displayTitle, 'Shared project')
   assert.deepEqual(await page.evaluate(() => window.__DSH_CODEX_WEB_MODE__.harnessDefault), harnessDefault)
   const tree = page.getByRole('tree')
   // 让旧会话的查询滞留到新会话已显示分支，避免仅验证顺序返回的情况。
@@ -194,6 +209,7 @@ test('聚合页与独立页显示 Codex 和 ACP 的实际目录与分支，在�
   await late.fulfill({ json: { cwd, branch: 'stale' } })
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
   assert.equal(await page.locator('[data-session-info]:visible [data-info="branch"]').innerText(), 'main')
+  await checkSessionMenu('existing')
   // 两个来源同属一个项目，但检查目录不同；筛选来源只改变菜单，不改变会话。
   const more = page.locator('[data-session-info]:visible [data-info="more"]')
   await more.click()

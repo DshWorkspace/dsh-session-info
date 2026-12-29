@@ -9,6 +9,7 @@ import { chromium, firefox } from 'playwright-core'
 import { openHost, withPhone } from './host.mjs'
 import { checkCustomize } from './customize.mjs'
 import { checkPlugin } from './plugin.mjs'
+import { checkContextMenus, checkSplitMenus } from './context-menus.mjs'
 
 /** 用两个别名工作区确认信息栏读取实际会话目录，避免和侧栏标题混淆。 */
 async function seed(home, paths) {
@@ -72,6 +73,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   const bar = page.locator('[data-session-info]:visible')
   const directory = bar.locator('[data-info="directory"]')
   const newSession = bar.locator('[data-info="newSession"]')
+  const currentSession = bar.locator('[data-info=currentSession]')
   const branch = bar.locator('[data-info="branch"]')
   const agent = bar.locator('[data-info="agent"]')
   const card = page.locator('[data-composer-card]:visible')
@@ -149,6 +151,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     assert.ok(await agent.evaluate(el => el.lastElementChild.clientWidth === el.lastElementChild.scrollWidth))
     if (width === 360) {
       assert.equal(await branch.count(), 0)
+      assert.equal(await currentSession.isVisible(), true)
       await button('More session actions').click()
       await page.getByText(/Git branch .*topic\/check-layout-with-a-long-branch-name/).waitFor()
       await page.keyboard.press('Escape')
@@ -176,6 +179,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   await layout(1360)
   await checkPopupLayout()
   await checkCustomize(page)
+  await checkContextMenus(page, alpha)
   await checkPlugin(page, first, alpha)
   const barSurface = () => bar.evaluate(el => {
     const { backgroundColor, backgroundImage, boxShadow } = getComputedStyle(el)
@@ -320,6 +324,10 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     const current = phone.locator('[data-conversation-session="' + first + '"]:visible')
     const more = current.locator('[data-info=more]')
     const menu = name => phone.getByRole('menuitem', { name })
+    await current.locator('[data-info=currentSession]').tap()
+    await menu('Pin session').waitFor()
+    await phone.keyboard.press('Escape')
+    await menu('Pin session').waitFor({ state: 'hidden' })
     await more.tap()
     const locate = menu('Reveal current session in sidebar')
     await menu('Copy session ID').waitFor()
@@ -367,6 +375,8 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
     assert.equal(await phone.locator('[data-session-row]').count(), 3)
   })
 
+  if (engine === chromium) await checkSplitMenus(page, first, second, beta)
+
   async function settings() {
     await button('Plugins').click()
     await page.locator('[data-plugin-package="dsh-session-info"]').getByRole('button').click()
@@ -392,6 +402,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
   assert.equal(await directory.count(), 0)
   await settings()
   await toggle('New session button', false)
+  await toggle('Current session', false)
   await toggle('Project sessions', false)
   await toggle('Back', false)
   await toggle('Forward', false)

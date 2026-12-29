@@ -3,7 +3,7 @@ import {
   Menu, Modal, Toast, Tooltip, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
-import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Component, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { resolveLayout } from './fields.js'
 import { fitItems } from './overflow.js'
 import { observeItems } from './registry.js'
@@ -11,7 +11,7 @@ import { watchRunning } from './running.js'
 import { SessionMenu } from './session-menu.jsx'
 import { Settings } from './settings.jsx'
 import { useGitBranch } from './use-git-branch.js'
-import { runSessionAction } from './session-actions.js'
+import { runSessionAction, sessionMenuTarget, toggleSessionMenu } from './session-actions.js'
 
 export const barLabels = {
   zh: {
@@ -43,13 +43,14 @@ export function protectIcon(Icon) {
 function Control({ item, firstRight }) {
   const { id, icon, iconOnly, text, label, tooltip, disabledReason, run, accessible } = item
   const content = <><span aria-hidden="true">{icon}</span>{!iconOnly && <span dir="auto">{text}</span>}</>
-  const props = { 'data-info': id, 'data-right-start': firstRight || undefined, 'data-icon-only': iconOnly || undefined }
+  const props = { 'data-info': id, 'data-right-start': firstRight || undefined, 'data-icon-only': iconOnly || undefined,
+    ...item.trigger }
   const hint = disabledReason || tooltip || text
   return <Tooltip label={hint} portal side="top" onlyWhenClipped={!iconOnly && !tooltip && !run} openOnClick={!run}>
     {run || disabledReason
       ? <Button {...props} size="sm" aria-label={accessible || tooltip || label}
           disabled={!!disabledReason} onClick={event => run?.(event.currentTarget)}>{content}</Button>
-      : <span {...props} tabIndex={iconOnly ? 0 : undefined} aria-label={iconOnly ? hint : undefined}>{content}</span>}
+      : <span tabIndex={iconOnly ? 0 : undefined} {...props} aria-label={iconOnly ? hint : undefined}>{content}</span>}
   </Tooltip>
 }
 
@@ -89,7 +90,7 @@ function useVisibleItems(items, preferences, mobile) {
 
 /** 每个 Bar 绑定一个会话、工作区和执行目录。绑定变化时由上层卸载，菜单和异步结果不跨会话。 */
 export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, cwd, execHostId,
-  running, items, mobile, preferences, form, navigation, useSessionAccess }) {
+  running, items, mobile, preferences, form, navigation, useSessionAccess, useSessions, useContextMenu, useContextMenuOpener }) {
   const [ref, width, embedded] = useBarSize()
   const more = useRef(null)
   const [popup, setPopup] = useState(null)
@@ -98,6 +99,18 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
   const workspaceId = workspace?.workspaceId
   const visible = useVisibleItems(items, preferences, mobile)
   const shown = id => visible.some(row => row.id === id)
+  const { getTriggerProps } = useContextMenu()
+  const menus = ctx.contextMenus
+  const sessionOpener = useId()
+  const workspaceOpener = useId()
+  const expanded = useContextMenuOpener(id => id === sessionOpener)
+  const current = sessionMenuTarget(useSessions(state => shown('currentSession') ? state.byId[sessionId] : undefined))
+  const currentLabel = current && [t('currentSession'), current.value.displayTitle].join(' · ')
+  // 主对话和分栏可能同时显示同一会话，卸载时只收起本栏打开的菜单。
+  useLayoutEffect(() => () => {
+    const opener = menus.opener.getSnapshot()
+    if (opener === sessionOpener || opener === workspaceOpener) menus.close()
+  }, [menus, sessionOpener, workspaceOpener])
   const canFork = useSessionAccess(sessionId, shown('forkSession') ? 'session/fork' : undefined)
   const target = useMemo(() => Object.freeze({ sessionId, sourceId: source.id, workspaceId, cwd, execHostId, embedded }),
     [sessionId, source.id, workspaceId, cwd, execHostId, embedded])
@@ -134,6 +147,15 @@ export function Bar({ ctx, sessionId, source, AgentIcon, workspace, create, t, c
     directory: (workspace?.title || cwd) && {
       text: workspace?.title || pathPartsOf(cwd).name, tooltip: cwd,
       accessible: cwd && [workspace?.title, t('copy'), cwd].filter(Boolean).join(' · '), run: cwd && copy,
+      trigger: workspace?.path !== undefined && getTriggerProps({
+        kind: 'workspace', value: { workspaceId, path: workspace.path, displayTitle: workspace.title },
+      }, undefined, workspaceOpener),
+    },
+    currentSession: current && {
+      text: current.value.displayTitle, tooltip: currentLabel, menuLabel: currentLabel,
+      trigger: { ...getTriggerProps(current, undefined, sessionOpener),
+        'data-context-menu-trigger': '', 'aria-haspopup': 'menu', 'aria-expanded': expanded },
+      run: anchor => toggleSessionMenu(menus, current, sessionOpener, anchor),
     },
     newSession: workspace && create && source.start && {
       tooltip: t('create', { workspace: workspace.title, agent: source.name }), run: () => source.start(workspaceId),

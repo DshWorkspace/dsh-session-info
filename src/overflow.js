@@ -1,7 +1,8 @@
 // 留给每个项目的最小可读宽度。实际文字由 flex 截断，足够宽时仍按内容铺开。
-function minimum(item) {
+function minimum(item, compact) {
   if (item.iconOnly) return 28
-  if (item.id === 'directory') return 116
+  // 对应 layout.css 的紧凑间距，项目名两侧内边距共减少 12px，图文间距减少 2px。
+  if (item.id === 'directory') return compact ? 102 : 116
   if (item.id === 'agent') return 78
   if (item.id === 'running') return 80
   return 58
@@ -13,11 +14,15 @@ export function fitItems(items, width) {
   const right = items.filter(item => item.area === 'right')
   const more = items.filter(item => item.area === 'more')
   const order = [...left, ...right.slice().reverse()]
-  const priority = item => item.id === 'directory' ? 3 : item.id === 'running' && item.active ? 2 : item.id === 'newSession' ? 1 : 0
+  function priority(item) {
+    if (item.id === 'directory') return 3
+    if (item.id === 'running' && item.active) return 2
+    return item.id === 'newSession' || item.id === 'currentSession' ? 1 : 0
+  }
   let remaining = width - 28
   const retained = new Set()
   for (const item of order.sort((a, b) => priority(b) - priority(a))) {
-    const space = minimum(item) + 2
+    const space = minimum(item, width < 420) + 2
     if (space <= remaining || (item.id === 'directory' && remaining >= 30)) {
       retained.add(item)
       remaining -= space

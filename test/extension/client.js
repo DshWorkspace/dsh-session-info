@@ -17,6 +17,12 @@ window.__ModuleLoader__.load({
         }
         window.sessionBarFixture = fixture
         ctx.effect(() => () => { delete window.sessionBarFixture })
+        ctx.inject(['contextMenus'], scope => scope.effect(() => scope.contextMenus.register({
+          id: 'session-info-fixture.workspace', target: 'workspace', order: 50,
+          resolve(workspace) {
+            return [{ id: 'inspect', label: 'Fixture workspace', run() { fixture.workspace = workspace } }]
+          },
+        })))
         ctx.inject(['dshSessionBar'], scope => scope.effect(() => {
           const { register } = scope.dshSessionBar
           const status = {

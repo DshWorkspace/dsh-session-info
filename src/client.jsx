@@ -18,6 +18,14 @@ import css from './layout.css'
 const name = 'dsh-session-info'
 const dock = 'conversation.input.dock'
 
+function CurrentSessionIcon({ size }) {
+  return <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M8 1.5a6.5 6 0 1 1-2.9 11.37L1.5 14l1.19-3.04A6.5 6 0 0 1 8 1.5Z" />
+    <path d="M5 6.5h6m-6 2.5h4" />
+  </svg>
+}
+
 function builtins(t) {
   const item = (id, Icon, defaultArea, defaultIconOnly = false) => ({
     id, Icon, label: () => t(id), defaultArea, defaultIconOnly,
@@ -28,6 +36,7 @@ function builtins(t) {
     item('agent', IconAgentPresetOutlineRegular, 'left'),
     item('branch', IconGitBranchOutlineRegular ?? IconBranchOutlineRegular, 'left'),
     { ...item('running', IconUsersOutlineRegular, 'right'), conditional: true },
+    item('currentSession', CurrentSessionIcon, 'right', true),
     item('previous', IconChevronLeftOutlineRegular, 'more', true),
     item('forward', IconChevronRightOutlineRegular, 'more', true),
     item('project', IconFlatListOutlineRegular, 'more', true),
@@ -55,6 +64,7 @@ function layoutSource(config) {
 }
 
 function SessionInfo({ sessionId, session, source, t, useConversation, useProjection, useWorkspaces, useSessionAccess,
+  useSessions, useContextMenu, useContextMenuOpener,
   useWorkspaceAccess, useMobile, usePreferences, useItems, ctx, form, navigation }) {
   const phase = useConversation(view => conversationPhase(session, view))
   const host = useProjection('workingDirectoryHost')
@@ -70,7 +80,8 @@ function SessionInfo({ sessionId, session, source, t, useConversation, useProjec
   const AgentIcon = source.Icon ?? (source.id === 'dsh' ? FishLogo : IconAgentPresetOutlineRegular)
   return <Bar key={JSON.stringify([sessionId, workspace?.workspaceId, source.id, cwd, host?.id])}
     {...{ ctx, sessionId, source, AgentIcon, workspace, create, t, cwd, items, mobile, preferences, form, navigation }}
-    execHostId={host?.id} running={session.running} useSessionAccess={useSessionAccess} />
+    {...{ useSessionAccess, useSessions, useContextMenu, useContextMenuOpener }}
+    execHostId={host?.id} running={session.running} />
 }
 
 export const inject = ['slots', 'sessions', 'locale', 'uiWorkspace', 'workspaces', 'uiResponsive', 'uiSession',
@@ -93,7 +104,7 @@ export function apply(ctx, config) {
   ctx.provide('dshSessionBar', { register: registry.register })
   const navigation = createNavigation(ctx)
   const form = ctx.configForms.get(name)
-  const hooks = { preferences: layoutSource(config), items: registry }
+  const hooks = { preferences: layoutSource(config), items: registry, contextMenuOpener: ctx.contextMenus.opener }
   ctx.slots.inject(dock, () => ctx.slots.register({
     name: dock, id: name, order: 40, locale: name,
     inject: sessionId => ({ ctx, source: sessionSource(ctx, sessionId), form, navigation, hooks }),
