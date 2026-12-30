@@ -38,6 +38,10 @@
   gap: 8px;
 }
 
+[data-session-item] + [data-session-item] {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
 [data-session-item] [data-session-item-label] {
   flex: 1;
   min-width: 0;
