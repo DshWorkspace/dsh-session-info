@@ -1,6 +1,6 @@
 {
   "name": "@lingsamuel/dsh-session-info",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "在 DeepSeek Harness Web 输入框上方显示当前会话的工作目录、Agent 来源和 Git 分支",
   "type": "module",
   "icon": "./assets/session-info.svg",
