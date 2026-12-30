@@ -33,7 +33,6 @@ jobs:
       - run: npm test
       - name: Build installable plugin
         run: |
-          npm pkg set repository.type=git "repository.url=git+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           npm run package:plugin
       - name: Test on DSH Web
         run: |
