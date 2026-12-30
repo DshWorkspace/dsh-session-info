@@ -23,7 +23,7 @@ jobs:
       - name: Check version and release notes
         id: info
         run: |
-          archive=$(node -p 'const {name,version} = require("./package.json"); name + "-" + version + ".tgz"')
+          archive=$(node -p 'const {name,version} = require("./package.json"); name.slice(1).replace("/", "-") + "-" + version + ".tgz"')
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
             grep -q '[^[:space:]]' ".github/releases/$GITHUB_REF_NAME.md"
@@ -40,7 +40,7 @@ jobs:
           npm install --prefix .runtime/installed --no-save "./artifacts/${{ steps.info.outputs.archive }}"
           ./node_modules/.bin/playwright-core install --with-deps chromium
           DSH_BIN="$PWD/.runtime/host/node_modules/.bin/dsh" \
-            SESSION_INFO_DIR="$PWD/.runtime/installed/node_modules/dsh-session-info" npm run test:web
+            SESSION_INFO_DIR="$PWD/.runtime/installed/node_modules/@lingsamuel/dsh-session-info" npm run test:web
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-session-info
@@ -48,7 +48,7 @@ jobs:
           if-no-files-found: error
 
   publish-npm:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && vars.SKIP_NPM_PUBLISH != 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:

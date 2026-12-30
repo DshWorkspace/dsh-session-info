@@ -379,7 +379,7 @@ test('原生 DSH 中显示会话目录、复制与开关，跟随 Git 和会话�
 
   async function settings() {
     await button('Plugins').click()
-    await page.locator('[data-plugin-package="dsh-session-info"]').getByRole('button').click()
+    await page.locator('[data-plugin-package="@lingsamuel/dsh-session-info"]').getByRole('button').click()
   }
   async function toggle(name, checked) {
     const control = { name, exact: true }

@@ -30,7 +30,9 @@ export async function openHost(home, { plugins = {}, links = {}, env = {} } = {}
   const dependencies = {}
   await mkdir(join(profile, 'node_modules'), { recursive: true })
   for (const [name, dir] of Object.entries({ ...links, ...bundles })) {
-    await symlink(dir, join(profile, 'node_modules', name), 'dir')
+    const target = join(profile, 'node_modules', name)
+    await mkdir(dirname(target), { recursive: true })
+    await symlink(dir, target, 'dir')
     dependencies[name] = 'link:' + relative(profile, dir)
   }
   await writeFile(join(profile, 'package.json'), JSON.stringify({

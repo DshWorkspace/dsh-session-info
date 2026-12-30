@@ -15,7 +15,7 @@ import { createNavigation } from './navigation.js'
 import { menuCss, menuLabels } from './session-menu.jsx'
 import css from './layout.css'
 
-const name = 'dsh-session-info'
+const name = '@lingsamuel/dsh-session-info'
 const dock = 'conversation.input.dock'
 
 function CurrentSessionIcon({ size }) {
@@ -110,10 +110,17 @@ export function apply(ctx, config) {
     inject: sessionId => ({ ctx, source: sessionSource(ctx, sessionId), form, navigation, hooks }),
   }, SessionInfo))
 
-  const slot = 'plugins.bundle.config'
-  ctx.slots.inject(slot, () => ctx.slots.register({ name: slot, key: name, locale: name },
-    function PluginSettings({ t, useMobile }) {
+  // 组合包中的信息栏在组件详情配置，独立安装时仍使用插件详情。
+  ctx.slots.inject('plugins.bundle.config', () => ctx.inject(['remote.pluginManager'], async scope => {
+    const bundles = await scope.remote.pluginManager.listBundles({ names: ['@lingsamuel/dsh-workspace'] })
+    const owner = bundles.ok && bundles.value.find(pkg => pkg.enabled &&
+      pkg.rows.some(row => row.rowId === name && row.moduleName === name))
+    scope.slots.register({
+      name: owner ? 'plugins.row.config' : 'plugins.bundle.config',
+      key: owner ? owner.name + '#' + name : name, locale: name,
+    }, function PluginSettings({ t, useMobile }) {
       const items = useSyncExternalStore(registry.subscribe, registry.getSnapshot)
       return <Settings t={t} form={form} items={items} mobile={useMobile()} />
-    }))
+    })
+  }).dispose)
 }
