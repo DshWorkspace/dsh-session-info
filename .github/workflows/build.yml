@@ -35,10 +35,14 @@ jobs:
         run: |
           npm run package:plugin
       - name: Test on DSH Web
+        timeout-minutes: 12
         run: |
           npm install --prefix .runtime/host --no-save @deepseek-ai/dsh@0.4.0-rc.1
           npm install --prefix .runtime/installed --no-save "./artifacts/${{ steps.info.outputs.archive }}"
-          ./node_modules/.bin/playwright-core install --with-deps chromium
+          # 使用运行器上的 Chrome，避免旧版 Playwright 下载浏览器后卡住。
+          CHROMIUM_BIN="$(command -v google-chrome)"
+          export CHROMIUM_BIN
+          "$CHROMIUM_BIN" --version
           DSH_BIN="$PWD/.runtime/host/node_modules/.bin/dsh" \
             SESSION_INFO_DIR="$PWD/.runtime/installed/node_modules/@lingsamuel/dsh-session-info" npm run test:web
       - uses: actions/upload-artifact@v7
